@@ -26,7 +26,7 @@ langgraph                   # State-machine logic for cyclic agent flows
 langchain-groq              # Integration for lightning-fast Llama 3.3 models
 langchain-google-vertexai   # Required shim for NeMo Guardrails internal import (no GCP credentials needed)
 langchain-community         # Community-contributed tools and loaders
-langchain-openai            # OpenAI-compatible layer (used by Portkey gateway)
+langchain-openai            # OpenAI-compatible layer (used by gateway)
 pydantic>=2.0.0             # Data validation and settings management
 
 # --- DATA INGESTION & DOCUMENT PARSING ---
@@ -47,7 +47,8 @@ nemoguardrails              # NVIDIA NeMo Guardrails for input/output safety rai
 langchain-nvidia-ai-endpoints # LangChain integration with NVIDIA AI Endpoints
 
 # --- LLM GATEWAY ---
-portkey-ai                  # Portkey Gateway for unified LLM routing, fallbacks & observability
+litellm
+langchain-litellm                  # litellm Gateway for unified LLM routing, fallbacks & observability
 
 # --- EVALUATION (EVALS) ---
 ragas                       # RAG-specific evaluation metrics (Faithfulness, Relevancy, Recall)

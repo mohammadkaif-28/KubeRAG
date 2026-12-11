@@ -1,0 +1,114 @@
+"""Offline regressions for Gemini prompts and failed API responses.
+
+Run: python -m unittest discover -s tests -v
+"""
+import asyncio
+import importlib.util
+import os
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+os.environ["LOGFIRE_SEND_TO_LOGFIRE"] = "false"
+os.environ["LANGSMITH_TRACING"] = "false"
+
+from fastapi.testclient import TestClient
+from litellm import ModelResponse
+from nemoguardrails import RailsConfig
+from nemoguardrails.llm.taskmanager import LLMTaskManager
+from nemoguardrails.integrations.langchain.llm_adapter import LangChainLLMAdapter
+
+from app.gateway.client import get_langchain_llm, gateway_router
+from app.guardrails.colang_rules import COLANG_CONTENT, YAML_CONTENT
+
+
+class GeminiPromptTests(unittest.TestCase):
+    def test_dialog_tasks_reach_router_as_user_turns(self):
+        config = RailsConfig.from_content(
+            colang_content=COLANG_CONTENT, yaml_content=YAML_CONTENT
+        )
+        manager = LLMTaskManager(config)
+        adapter = LangChainLLMAdapter(get_langchain_llm(feature="guardrails"))
+        response = ModelResponse(
+            model="gemini/gemini-3.5-flash-lite",
+            choices=[{"message": {"role": "assistant", "content": "express greeting"}}],
+        )
+        for task in ("generate_user_intent", "generate_next_steps", "generate_bot_message"):
+            with self.subTest(task=task):
+                prompt = manager.render_task_prompt(
+                    task,
+                    context={"examples": "", "potential_user_intents": ["express greeting"]},
+                    events=[
+                        {"type": "UserMessage", "text": "hello"},
+                        {"type": "UserIntent", "intent": "express greeting"},
+                    ],
+                )
+                with patch.object(gateway_router, "acompletion", new_callable=AsyncMock,
+                                  return_value=response) as completion:
+                    asyncio.run(adapter.generate_async(prompt))
+                    messages = completion.call_args.kwargs["messages"]
+                    self.assertEqual(messages[-1]["role"], "user")
+                    self.assertIn("express greeting", messages[-1]["content"])
+                    if task != "generate_next_steps":
+                        self.assertIn('user "hello"', messages[-1]["content"])
+
+
+class QueryStatusTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Load the real endpoint, replacing only the graph to avoid Qdrant/network IO.
+        graph = types.ModuleType("app.agents.graph")
+        graph.rag_agent = Mock()
+        spec = importlib.util.spec_from_file_location(
+            "_query_test_app", Path(__file__).resolve().parents[1] / "app" / "main.py"
+        )
+        cls.module = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"app.agents.graph": graph}), patch("logfire.configure"):
+            spec.loader.exec_module(cls.module)
+        cls.client = TestClient(cls.module.app)
+
+    def test_guard_failure_is_500_without_exposing_exception(self):
+        with patch.object(self.module, "guard", side_effect=RuntimeError("private provider detail")), \
+             patch("logfire.exception") as logged:
+            response = self.client.post("/query", json={"q": "hello"})
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json()["status"], "error")
+        self.assertNotIn("private provider detail", response.text)
+        logged.assert_called_once()
+
+    def test_successful_guard_response_stays_200(self):
+        with patch.object(self.module, "guard", return_value=(True, "Hello!")):
+            response = self.client.post("/query", json={"q": "hello"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["answer"], "Hello!")
+
+    def test_graph_failure_is_500(self):
+        with patch.object(self.module, "guard", return_value=(False, None)), \
+             patch.object(self.module.rag_agent, "invoke", side_effect=RuntimeError("provider failed")), \
+             patch("logfire.exception"):
+            response = self.client.post("/query", json={"q": "Explain Kubernetes"})
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json()["status"], "error")
+
+    def test_retrieval_failure_is_503(self):
+        from app.services.retrieval.errors import RetrievalUnavailableError
+        with patch.object(self.module, "guard", return_value=(False, None)), \
+             patch.object(self.module.rag_agent, "invoke", side_effect=RetrievalUnavailableError("offline")), \
+             patch("logfire.exception"):
+            response = self.client.post("/query", json={"q": "Explain Kubernetes"})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["status"], "error")
+        self.assertIn("couldn't access the documents", response.json()["answer"])
+
+    def test_guard_timeout_is_504(self):
+        with patch.object(self.module, "guard", side_effect=TimeoutError()), patch("logfire.exception"):
+            response = self.client.post("/query", json={"q": "hello"})
+        self.assertEqual(response.status_code, 504)
+        self.assertEqual(response.json()["status"], "error")
+
+
+if __name__ == "__main__":
+    unittest.main()

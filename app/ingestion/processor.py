@@ -4,7 +4,7 @@ import uuid
 import json
 import logfire
 
-from qdrant_client import QdrantClient
+from app.services.retrieval.qdrant_connection import get_qdrant_client
 from qdrant_client.http import models
 
 from app.config import settings
@@ -20,10 +20,7 @@ logfire.configure(service_name="enterprise-ingestion-service")
 PROCESSED_DATA_DIR = "processed_data"
 
 # Initialize Qdrant Client
-qdrant_client = QdrantClient(
-    url=settings.QDRANT_URL,
-    api_key=settings.QDRANT_API_KEY,
-)
+qdrant_client = get_qdrant_client()
 
 
 def save_processed_locally(data: dict, source_type: str, filename: str) -> str:
