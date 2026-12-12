@@ -13,7 +13,6 @@ pytz                        # Timezone handling for logs
 nest-asyncio                # Support for nested async loops in notebooks/streamlit
 
 # --- GEMINI EMBEDDINGS ---
-google-generativeai         # Gemini API — embeddings (text-embedding-004 / gemini-embedding-001)
 langchain-google-genai      # LangChain integration for Gemini models
 
 # --- VECTOR DB & RETRIEVAL ---
@@ -51,12 +50,10 @@ litellm
 langchain-litellm                  # litellm Gateway for unified LLM routing, fallbacks & observability
 
 # --- EVALUATION (EVALS) ---
-ragas                       # RAG-specific evaluation metrics (Faithfulness, Relevancy, Recall)
-deepeval                    # Pytest-compatible test runner wrapping RAGAS & safety metrics
-langfuse                    # Live production monitoring, tracing & user feedback collection
-
-# --- EMBEDDINGS (SENTENCE TRANSFORMERS) ---
-sentence-transformers       # Used by FlashRank reranker internally
-langchain_google_genai
-
-langchain-google-vertexai
+ragas==0.4.2                # Evals use the v0.4 metrics.collections API
+tiktoken                    # Local prompt token estimates
+openai                      # Async OpenAI-compatible client for the Groq judge
+instructor                  # RAGAS structured output integration
+pandas                      # Saved reports and interactive score tables
+sentence-transformers       # Local MiniLM embeddings for evaluation
+pytest                      # Offline regression suite

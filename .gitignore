@@ -8,3 +8,6 @@ __pycache__/
 .logfire/
 /DATA/
 /processed_data/
+
+/evals/results/
+/.deepeval/
