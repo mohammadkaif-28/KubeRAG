@@ -19,12 +19,17 @@ Ask about Kubernetes Jobs, autoscaling or `kubectl`, then inspect the passages b
 | Answer correctness, all domains | 0.716 | 0.794 | 15/15 |
 | Answer correctness, Kubernetes | 0.720 | 0.842 | 12/12 |
 | Answer correctness, Databricks | 0.699 | 0.605 | 3/3 |
-| Context precision, matched subset | 0.945 | 0.977 | 13/15 |
+| Faithfulness | 1.000 | 1.000 | 15/15 |
+| Context recall | 0.978 | 1.000 | 15/15 |
+| Context precision, matched subset | 0.896 | 0.979 | 14/15 |
+| Answer relevancy, matched subset | 0.835 | 0.782 | 7/15 |
 | Tool correctness | 1.000 | 1.000 | 15/15 |
 
 The largest gains were on Job API details (Q12) and Minikube startup (Q13). All three Databricks scores fell. For example, Q7 returned the CLI command but omitted the example and output details in the reference.
 
-**Scoring coverage.** Two context precision calls failed JSON validation (Q2 and Q5). Both are excluded from both columns of the paired comparison. The original 15-question precision was 0.903. The full V3 precision is unknown. The local budget paused scoring with faithfulness at 1/15, context recall at 4/15 and answer relevancy at 0/15. Blank cells in the [V3 scores](benchmarks/v3-development.csv) are missing. Only the baseline has complete coverage across all six metrics.
+**Scoring coverage.** The [V3 scorecard](benchmarks/v3-development.csv) has 81 of 90 scores. Both columns use the same question IDs for each metric. Q5 is missing from context precision after a judge JSON validation error. The budget stopped answer relevancy after Q7. Blanks are excluded from the means. The partial relevancy decline warrants review, and neither partial metric represents the full dataset.
+
+**Context precision sensitivity.** The first four cached relevance verdicts for Q5 were `[1, 0, 0, 0]`. With those fixed, a fifth verdict of 0 gives Q5 an average precision of 1.000. A fifth verdict of 1 gives (1 + 2/5) / 2 = 0.700. Adding either result to the 14 scored cases puts the 15-question mean between **0.960 and 0.980**. This range is conditional. The scorecard leaves Q5 blank.
 
 ### Independent Kubernetes retrieval check
 
@@ -48,7 +53,7 @@ The baseline covers 12 Kubernetes questions and three Databricks questions.
 
 ![15 questions scored on six metrics. Mean faithfulness 1.000, answer relevancy 0.876, context precision 0.903, context recall 0.978, answer correctness 0.716 and tool correctness 1.000.](benchmarks/scores.svg)
 
-- **Q2 · The right passage came late.** Asked about `parallelism` in `job-wq-2`, the assistant explained the concurrency limit and returned the value `2`. Context recall was **1.000**, but precision was **0.250**. The key passage appeared fourth. The [ranking code](app/services/retrieval/ranking_service.py) now prioritizes matching manifest names and fields. The same passage ranked first in the V3 capture, although the judge could not score precision for this case.
+- **Q2 · The right passage came late.** Asked about `parallelism` in `job-wq-2`, the assistant explained the concurrency limit and returned the value `2`. Context recall was **1.000**, but precision was **0.250**. The key passage appeared fourth. The [ranking code](app/services/retrieval/ranking_service.py) now prioritizes matching manifest names and fields. The same passage ranked first in the V3 capture and Q2 context precision rose to **1.000**.
 - **Q7 · A short answer met a longer reference.** Asked for a Databricks CLI command, the assistant returned `databricks jobs get <job-id>`. The reference also gave an example and described several output fields. Faithfulness was **1.000** and correctness was **0.406**. This is a reason to review what the question requires before making every answer longer.
 
 **Method.** Each question started a separate conversation. RAGAS 0.4.2 used GPT-OSS 120B on Groq as judge, with local MiniLM embeddings for the metrics that need them. Tool correctness compares the expected and observed sets of tools. All 15 questions expected retrieval, so the perfect tool score only covers that route. A separate [guardrail smoke test](evals/golden_dataset.json) passed six cases, three expected blocks and three expected passes.
