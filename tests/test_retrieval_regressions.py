@@ -13,7 +13,7 @@ from app.config import settings
 from app.services.retrieval import qdrant_service, embedding
 from app.services.retrieval.qdrant_connection import connection_options
 from app.services.retrieval.errors import RetrievalUnavailableError
-from app.agents.nodes.responder import generate_node
+from app.agents.nodes.responder import generate_node, answer_guidance
 
 
 class ConnectionTests(unittest.TestCase):
@@ -72,6 +72,25 @@ class RetrievalTests(unittest.TestCase):
 
 
 class GroundingTests(unittest.TestCase):
+    def test_guidance_only_for_matching_tasks(self):
+        for q in ["How do I start a cluster?", "What is an API gateway?",
+                  "Just the supported values", "Show only the kubectl status command"]:
+            self.assertEqual(answer_guidance(q), "")
+        self.assertIn("group and version", answer_guidance("Which API group owns this object?"))
+        self.assertIn("log commands", answer_guidance("Which CLI command shows task progress?"))
+
+    def test_options_explained_after_evidence(self):
+        response = Mock()
+        response.choices = [Mock(message=Mock(content="Grounded answer"))]
+        q = "What are the supported image pull policies?"
+        with patch("app.agents.nodes.responder.gateway_completion", return_value=response) as llm:
+            generate_node({"current_query": "imagePullPolicy", "documents": ["policy evidence"],
+                           "plan": [], "messages": [{"role": "user", "content": q}]})
+        prompt = llm.call_args.kwargs["messages"][0]["content"]
+        self.assertIn("policy evidence", prompt)
+        self.assertGreater(prompt.index("one bullet per supported option"), prompt.index(q))
+        self.assertNotIn("OnFailure", prompt)
+
     def test_empty_context_skips_llm(self):
         with patch("app.agents.nodes.responder.gateway_completion") as llm:
             result = generate_node({"current_query": "pods", "documents": [], "plan": []})

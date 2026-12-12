@@ -37,6 +37,63 @@ def prioritize_manifest_fields(query: str, documents: list[str]) -> list[str]:
     return [documents[i] for i in order]
 
 
+_GENERIC_KEYS = {"name", "kind", "type", "spec", "metadata", "status", "apiversion",
+                 "value", "key", "labels", "resources", "template", "data", "image"}
+_CAMEL = re.compile(r"(?m)^[ \t-]*([a-z]\w*[A-Z]\w*)[ \t]*:[ \t]*\S")
+
+
+def prioritize_field_evidence(query: str, documents: list[str]) -> list[str]:
+    """Prefer joint field evidence and bridge prose names to camelCase keys."""
+    named = prioritize_manifest_fields(query, documents)
+    if named is not documents:
+        return named
+    words = _TOKEN.findall(query.casefold())
+    # Avoid promoting unrelated manifests for a specific resource or an action.
+    if any("-" in word or "." in word for word in words):
+        return documents
+    terms = set(words)
+    if "kubectl" in terms and terms & {"status", "running", "progress"}:
+        # Match the requested resource, not just any command containing kubectl.
+        resources = {t.removesuffix("s") for t in terms if len(t) > 2}
+        def checks_resource(doc):
+            matches = re.findall(
+                r"(?im)^[ \t$]*kubectl\s+(?:get|describe)\s+([a-z0-9-]+)\b", doc
+            )
+            return any(resource.lower().removesuffix("s") in resources for resource in matches)
+        return sorted(documents, key=lambda doc: not checks_resource(doc))
+
+    # Preserve the lowercase first letter of YAML keys. Uppercase output
+    # columns such as AGE: or COMPLETIONS: are display labels.
+    keys = [{k.casefold() for k in _FIELD.findall(doc)} - _GENERIC_KEYS for doc in documents]
+    requested = terms & set().union(*keys)
+    if len(requested) >= 2 and terms & {"spec", "fields", "field", "manifest", "yaml"}:
+        # Keep the fused ordering within tiers. A definition with both fields
+        # is preferable to an example that only assigns one of them.
+        order = sorted(range(len(documents)), key=lambda i: -len(requested & keys[i]))
+        return [documents[i] for i in order]
+
+    # Learn aliases from the retrieved YAML, without a domain dictionary.
+    aliases = {}
+    for doc in documents:
+        for key in _CAMEL.findall(doc):
+            parts = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", key).lower()
+            if key.lower() in _GENERIC_KEYS:
+                continue
+            if key.lower() in terms or " " + parts + " " in " " + " ".join(words) + " ":
+                aliases[key.lower()] = parts
+    if not aliases or not terms & {"policy", "policies", "values", "field", "fields", "options", "valid"}:
+        return documents
+
+    def tier(i):
+        lines = documents[i].casefold().splitlines()
+        # Explanations often have a short heading and no literal assignment.
+        if any(phrase in line and len(line) <= 80 for phrase in aliases.values() for line in lines):
+            return 0
+        return 1 if keys[i].intersection(aliases) else 2
+
+    return [documents[i] for i in sorted(range(len(documents)), key=tier)]
+
+
 def _get_ranker() -> Ranker:
     """
     Initialize FlashRank lazily using its default local ONNX cross-encoder.
@@ -105,7 +162,7 @@ def rerank_documents(query: str, documents: list[str], top_n: int = 5) -> list[s
             for rank, index in enumerate(order):
                 fused[index] += 1 / (20 + rank + 1)
         best = sorted(range(len(documents)), key=lambda i: fused[i], reverse=True)
-        reranked_docs = prioritize_manifest_fields(query, [documents[i] for i in best])[:top_n]
+        reranked_docs = prioritize_field_evidence(query, [documents[i] for i in best])[:top_n]
 
         duration = time.time() - start_time
         top_score = results[0]['score'] if results else 'N/A'
@@ -116,4 +173,4 @@ def rerank_documents(query: str, documents: list[str], top_n: int = 5) -> list[s
     except Exception as e:
         logfire.error(f"❌ [Reranker] Semantic Reranking Failed: {e}")
         # Fallback to the original Qdrant order to ensure the user still gets an answer
-        return prioritize_manifest_fields(query, documents)[:top_n]
+        return prioritize_field_evidence(query, documents)[:top_n]

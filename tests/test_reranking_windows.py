@@ -17,6 +17,30 @@ class WindowRankingTests(unittest.TestCase):
         for query in ["Show media-worker logs", "replicas field for missing-worker manifest"]:
             self.assertEqual(ranking_service.prioritize_manifest_fields(query, docs), docs)
 
+    def test_multiple_fields_rank_together_without_changing_ties(self):
+        docs = ["irrelevant", "replicas: 1", "replicas: 2\nstrategy: RollingUpdate",
+                "strategy: Recreate\nreplicas: 3"]
+        rank = ranking_service.prioritize_field_evidence
+        self.assertEqual(rank("What are replicas and strategy fields?", docs),
+                         [docs[2], docs[3], docs[1], docs[0]])
+        self.assertEqual(rank("What are deployment fields?", docs), docs)
+        self.assertEqual(rank("replicas and strategy in my-api manifest", docs), docs)
+
+    def test_explained_field_then_examples_before_incidental_mentions(self):
+        docs = ["general introduction", "    imagePullPolicy: Always",
+                "Image Pull Policy options\nAlways: pull every time"]
+        rank = ranking_service.prioritize_field_evidence
+        for query in ("valid image pull policy values", "imagePullPolicy options"):
+            self.assertEqual(rank(query, docs), [docs[2], docs[1], docs[0]])
+        self.assertEqual(rank("How to pull an image?", docs), docs)
+
+    def test_status_prefers_commands_for_requested_resource(self):
+        docs = ["kubectl get jobs", "kubectl get nodes", "kubectl describe node mynode"]
+        rank = ranking_service.prioritize_field_evidence
+        self.assertEqual(rank("kubectl command to check node status", docs),
+                         [docs[1], docs[2], docs[0]])
+        self.assertEqual(rank("kubectl node labels", docs), docs)
+
     def test_tail_evidence_can_select_whole_original_document(self):
         long_doc='unrelated introduction '*90 + 'parallelism: 2'
         other='A general Kubernetes introduction'
