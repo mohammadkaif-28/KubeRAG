@@ -1,8 +1,8 @@
-# HR Policy Assistant · Conversational RAG
+# KubeRAG — Agentic Kubernetes Assistant
 
 A document assistant that answers follow-up questions, shows the passages it retrieved, and lets you inspect where an answer fell short. FastAPI serves the chat API, LangGraph routes each turn, and a separate evaluation pipeline scores saved responses.
 
-**Current scope** — The project targets HR policy search. The working prototype and the benchmark below use Kubernetes and Databricks documentation. HR policy accuracy and production readiness are still open questions.
+**Current scope** — The project targets Kubernetes Assistant. The working prototype and the benchmark below use Kubernetes and Databricks documentation. HR policy accuracy and production readiness are still open questions.
 
 [View the 15 scored questions](benchmarks/scores.csv) · [Trace a request](app/agents/graph.py) · [Run locally](#run-locally) · [Evaluation guide](evals/README.md)
 
