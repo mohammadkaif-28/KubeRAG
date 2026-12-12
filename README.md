@@ -21,15 +21,15 @@ Ask about Kubernetes Jobs, autoscaling or `kubectl`, then inspect the passages b
 | Answer correctness, Databricks | 0.699 | 0.605 | 3/3 |
 | Faithfulness | 1.000 | 1.000 | 15/15 |
 | Context recall | 0.978 | 1.000 | 15/15 |
-| Context precision, matched subset | 0.896 | 0.979 | 14/15 |
-| Answer relevancy, matched subset | 0.835 | 0.782 | 7/15 |
+| Context precision | 0.903 | 0.980 | 15/15 |
+| Answer relevancy | 0.876 | 0.781 | 15/15 |
 | Tool correctness | 1.000 | 1.000 | 15/15 |
 
 The largest gains were on Job API details (Q12) and Minikube startup (Q13). All three Databricks scores fell. For example, Q7 returned the CLI command but omitted the example and output details in the reference.
 
-**Scoring coverage.** The [V3 scorecard](benchmarks/v3-development.csv) has 81 of 90 scores. Both columns use the same question IDs for each metric. Q5 is missing from context precision after a judge JSON validation error. The budget stopped answer relevancy after Q7. Blanks are excluded from the means. The partial relevancy decline warrants review, and neither partial metric represents the full dataset.
+**Trade-off.** Context precision exceeded the 0.950 goal. Answer relevancy fell from 0.876 to 0.781, with the largest drops on Q13, Q1 and Q11. Those answers warrant review before further prompt changes.
 
-**Context precision sensitivity.** The first four cached relevance verdicts for Q5 were `[1, 0, 0, 0]`. With those fixed, a fifth verdict of 0 gives Q5 an average precision of 1.000. A fifth verdict of 1 gives (1 + 2/5) / 2 = 0.700. Adding either result to the 14 scored cases puts the 15-question mean between **0.960 and 0.980**. This range is conditional. The scorecard leaves Q5 blank.
+**Scoring coverage.** The [V3 scorecard](benchmarks/v3-development.csv) contains all 90 scores across 15 development questions. For Q5, the judge rejected the JSON for the fifth passage. We retried that passage with explicit JSON formatting instructions while keeping the same model, evidence, schema and scoring rubric. The other four passage verdicts came from cache.
 
 ### Independent Kubernetes retrieval check
 
