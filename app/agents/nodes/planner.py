@@ -30,7 +30,7 @@ def planner_node(state: AgentState):
     Task:
     1. Use CONVERSATIONAL only for greetings, thanks, or personal memory questions such as "what is my name".
     2. ALWAYS search for technical questions, even repeated questions already answered in history. Resolve follow-ups using history, correct obvious spelling errors, and output a standalone search query. Previous assistant answers are not source evidence.
-    3. This knowledge base covers Kubernetes, Intel hardware, and enterprise networking.
+    3. This knowledge base covers Kubernetes, Databricks, Intel hardware, and enterprise networking.
        Expand vague questions into domain-specific search terms. Preserve any explicit
        domain from the user or recent conversation; do not change a networking question
        into a Kubernetes question. For a standalone question about scaling with no
@@ -39,6 +39,8 @@ def planner_node(state: AgentState):
        Example: "what is database scaling" -> "database scaling horizontal vertical"
        Example after a discussion of HPA: "how does it work" -> "Kubernetes Horizontal Pod Autoscaler HPA operation metrics"
     
+    Keep exact identifiers, manifest names and field names from the question.
+    Do not replace precise technical terms with broader synonyms.
     Output ONLY 'CONVERSATIONAL' or the search query.
     """
     

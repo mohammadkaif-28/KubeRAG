@@ -1,15 +1,45 @@
 import time
+import re
+import math
+from collections import Counter
 import logfire
 from flashrank import Ranker, RerankRequest
 
 # Lazy initialization - Ranker is loaded on first use to ensure logfire.configure() has run
 _ranker = None
 
+_TOKEN = re.compile(r"[a-z0-9]+(?:[-_.][a-z0-9]+)*")
+_FIELD = re.compile(r'(?m)^[ \t-]*["\x27]?([a-z][\w.-]*)["\x27]?[ \t]*:[ \t]*\S')
+_NAME = re.compile(r'(?m)^[ \t-]*["\x27]?name["\x27]?[ \t]*:[ \t]*["\x27]?([\w.-]+)')
+
+
+def prioritize_manifest_fields(query: str, documents: list[str]) -> list[str]:
+    """For a named manifest, prefer its assignment then supporting field examples."""
+    terms = set(_TOKEN.findall(query.casefold()))
+    identifiers = {t for t in terms if '-' in t or '.' in t or '_' in t}
+    if not identifiers or not terms.intersection({'manifest', 'yaml', 'field', 'spec', 'configuration'}):
+        return documents
+    requested = terms - {'spec', 'metadata', 'kind', 'name', 'field', 'manifest', 'the', 'is', 'a'}
+    texts = [doc.casefold() for doc in documents]
+    assignments = [requested.intersection(_FIELD.findall(doc)) for doc in texts]
+    names = [set(_NAME.findall(doc)) for doc in texts]
+    exact = [bool(keys and identifiers.intersection(found))
+             for keys, found in zip(assignments, names)]
+    if not any(exact):
+        return documents
+    fields = set().union(*(keys for keys, match in zip(assignments, exact) if match))
+    # Stable sort preserves the fused ranking inside each tier.
+    def priority(i):
+        matched = len(fields.intersection(assignments[i]))
+        return (not exact[i], -matched, bool(names[i]) and not exact[i] and matched > 0)
+
+    order = sorted(range(len(documents)), key=priority)
+    return [documents[i] for i in order]
+
 
 def _get_ranker() -> Ranker:
     """
-    Initializes the FlashRank engine lazily. 
-    FlashRank uses a local ONNX model (ms-marco-MiniLM-L-6-v2) for ultra-fast reranking.
+    Initialize FlashRank lazily using its default local ONNX cross-encoder.
     """
     global _ranker
     if _ranker is None:
@@ -42,18 +72,40 @@ def rerank_documents(query: str, documents: list[str], top_n: int = 5) -> list[s
         ranker = _get_ranker()
         
         # FlashRank expects a list of dictionaries with 'id' and 'text'
-        passages = [
-            {"id": i, "text": doc}
-            for i, doc in enumerate(documents)
-        ]
-
+        # Rank overlapping windows so long paragraphs/code do not hide evidence
+        # beyond the reranker's token limit. Return original text, not snippets.
+        passages = []
+        owners = {}
+        for doc_index, text in enumerate(documents):
+            for offset in range(0, len(text), 850):
+                passage_id = len(passages)
+                owners[passage_id] = doc_index
+                passages.append({"id": passage_id, "text": text[offset:offset + 1000]})
         request = RerankRequest(query=query, passages=passages)
         results = ranker.rerank(request)
-        
-        # Results are returned sorted by highest semantic score first
-        reranked_docs = []
-        for res in results[:top_n]:
-            reranked_docs.append(res['text'])
+        ranked_ids = list(dict.fromkeys(owners[res['id']] for res in sorted(results, key=lambda r: r['score'], reverse=True)))
+        # Fuse semantic reranking with lexical and original vector ranks. Exact
+        # code fields should not disappear merely because a prose window scores well.
+        tokenized = [re.findall(r"[a-z0-9]+(?:[-_.][a-z0-9]+)*", text.lower()) for text in documents]
+        terms = set(re.findall(r"[a-z0-9]+(?:[-_.][a-z0-9]+)*", query.lower())) - {"what", "the", "is", "a", "in", "of", "does", "do", "how", "for"}
+        average = sum(map(len, tokenized)) / max(len(tokenized), 1)
+        frequencies = [Counter(tokens) for tokens in tokenized]
+        lexical = []
+        for i, counts in enumerate(frequencies):
+            score = 0.0
+            for term in terms:
+                df = sum(term in c for c in frequencies)
+                idf = math.log(1 + (len(documents) - df + 0.5) / (df + 0.5))
+                tf = counts[term]
+                score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * len(tokenized[i]) / max(average, 1)))
+            lexical.append(score)
+        lexical_ids = sorted(range(len(documents)), key=lambda i: lexical[i], reverse=True)
+        fused = [0.0] * len(documents)
+        for order in (ranked_ids, lexical_ids, list(range(len(documents)))):
+            for rank, index in enumerate(order):
+                fused[index] += 1 / (20 + rank + 1)
+        best = sorted(range(len(documents)), key=lambda i: fused[i], reverse=True)
+        reranked_docs = prioritize_manifest_fields(query, [documents[i] for i in best])[:top_n]
 
         duration = time.time() - start_time
         top_score = results[0]['score'] if results else 'N/A'
@@ -64,4 +116,4 @@ def rerank_documents(query: str, documents: list[str], top_n: int = 5) -> list[s
     except Exception as e:
         logfire.error(f"❌ [Reranker] Semantic Reranking Failed: {e}")
         # Fallback to the original Qdrant order to ensure the user still gets an answer
-        return documents[:top_n]
+        return prioritize_manifest_fields(query, documents)[:top_n]

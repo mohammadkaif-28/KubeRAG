@@ -22,23 +22,50 @@ def search_enterprise_knowledge(query: str, limit: int = 8):
             response = client.query_points(
                 collection_name=settings.QDRANT_COLLECTION,
                 query=query_vector,
-                limit=limit,
+                limit=min(limit * 3, 100),
                 with_payload=True,
             )
 
         results = []
+        seen = set()
         for res in response.points:
             payload = res.payload or {}
             content = payload.get("text", "")
             if not isinstance(content, str) or not content.strip():
                 continue
+            if content in seen:
+                continue
+            seen.add(content)
             results.append({
                 "content": content,
                 "source": payload.get("source", "Unknown"),
                 "score": res.score
             })
         
-        return results
+        return results[:limit]
     except Exception as e:
         logfire.exception("Document retrieval failed")
         raise RetrievalUnavailableError("Document retrieval is temporarily unavailable.") from e
+
+
+def search_identifier_chunks(query: str, limit: int = 10):
+    """Supplement dense candidates using exact technical identifiers from the query."""
+    import re
+    from qdrant_client import models
+    identifiers = list(dict.fromkeys(re.findall(r"\b[a-zA-Z][\w]*(?:[-.][\w]+)+\b", query)))[:3]
+    if not identifiers:
+        return []
+    client = get_qdrant_client()
+    found = []
+    for identifier in identifiers:
+        points, _ = client.scroll(
+            collection_name=settings.QDRANT_COLLECTION,
+            scroll_filter=models.Filter(must=[models.FieldCondition(
+                key="text", match=models.MatchText(text=identifier))]),
+            limit=limit, with_payload=True, with_vectors=False,
+        )
+        for point in points:
+            text = (point.payload or {}).get("text", "")
+            if isinstance(text, str) and text.strip():
+                found.append({"content": text, "source": (point.payload or {}).get("source", "Unknown")})
+    return found

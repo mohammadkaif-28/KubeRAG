@@ -1,6 +1,6 @@
 import logfire
 from app.agents.state import AgentState
-from app.services.retrieval.qdrant_service import search_enterprise_knowledge
+from app.services.retrieval.qdrant_service import search_enterprise_knowledge, search_identifier_chunks
 from app.services.retrieval.ranking_service import rerank_documents
 
 def retrieve_node(state: AgentState):
@@ -16,7 +16,11 @@ def retrieve_node(state: AgentState):
         raw_results = search_enterprise_knowledge(query, limit=15)
         logfire.info(f"Retrieved {len(raw_results)} candidates from Vector DB")
         
-        doc_contents = [doc['content'] for doc in raw_results]
+        try:
+            raw_results += search_identifier_chunks(query)
+        except Exception:
+            logfire.warning("Identifier lookup unavailable; using vector candidates")
+        doc_contents = list(dict.fromkeys(doc['content'] for doc in raw_results))
         
         with logfire.span("⚖️ Semantic Reranking"):
             reranked_contents = rerank_documents(query, doc_contents, top_n=5)

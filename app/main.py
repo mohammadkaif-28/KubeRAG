@@ -19,7 +19,7 @@ from app.services.retrieval.errors import RetrievalUnavailableError
 
 from pydantic import BaseModel
 from typing import Optional
-from litellm.exceptions import Timeout as LLMTimeout
+from litellm.exceptions import Timeout as LLMTimeout, RateLimitError as LLMRateLimitError
 
 
 # Initialize FastAPI
@@ -73,14 +73,16 @@ async def query(request: QueryRequest):
 
     try:
         # Gate 1: NeMo Guardrails — blocks off-topic, jailbreaks, and handles dialog
-        rail_fired, rail_response = await asyncio.wait_for(guard(q), timeout=60)
-        if rail_fired:
+        rail_action, rail_response = await asyncio.wait_for(guard(q), timeout=60)
+        if rail_action != "pass":
             logfire.info("Request handled by guardrails", thread_id=thread_id)
             return {
                 "question": q,
                 "answer": rail_response,
                 "thought_process": ["Handled by guardrails", "Retrieval: Skipped"],
                 "status": "Handled by guardrails.",
+                "guardrail_action": rail_action,
+                "tools_called": ["guardrails"],
                 "sources": []
             }
 
@@ -93,8 +95,16 @@ async def query(request: QueryRequest):
             "answer": final_output.get("final_answer"),
             "thought_process": final_output.get("plan"),
             "status": final_output.get("status"),
-            "sources": final_output.get("documents", [])
+            "sources": final_output.get("documents", []),
+            "guardrail_action": "pass",
+            "tools_called": ["direct_answer" if final_output.get("current_query") == "CONVERSATIONAL" else "retrieve_documents"]
         }
+    except LLMRateLimitError:
+        logfire.exception("Generation provider rate limited", thread_id=thread_id)
+        return JSONResponse(status_code=429, content={
+            "question": q, "answer": "The model provider is rate limited. Please wait before retrying.",
+            "thought_process": ["Provider rate limit"], "status": "error", "sources": [],
+        })
     except (LLMTimeout, TimeoutError):
         logfire.exception("Model request timed out", thread_id=thread_id)
         return JSONResponse(status_code=504, content={
