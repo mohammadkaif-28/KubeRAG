@@ -29,7 +29,7 @@ from evals.scoring import JudgeUnavailableError
 # ─────────────────────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="KubeRAG | Evaluation",
-    page_icon="🧪",
+    page_icon=":material/analytics:",
     layout="wide",
 )
 
@@ -183,7 +183,9 @@ golden = st.session_state.golden
 # ─────────────────────────────────────────────────────────────────────────────
 # Header
 # ─────────────────────────────────────────────────────────────────────────────
-st.title("KubeRAG \u00b7 Evaluation")
+from ui.brand import header
+header("Evaluation")
+st.title("Evaluation dashboard")
 st.caption(
     "Review reference answers, inspect retrieved passages and compare RAGAS scores."
 )
@@ -192,9 +194,7 @@ st.divider()
 # ─────────────────────────────────────────────────────────────────────────────
 # Tabs
 # ─────────────────────────────────────────────────────────────────────────────
-tab1, tab2, tab3 = st.tabs(
-    ["📋 Step 1 — Ground Truth", "🚀 Step 2 — Live Pipeline", "📊 Step 3 — Eval Metrics"]
-)
+tab1, tab2, tab3 = st.tabs(["01  Reference data", "02  Live pipeline", "03  Scores"])
 
 
 # ═════════════════════════════════════════════════════════════════════════════
