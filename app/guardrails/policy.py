@@ -28,9 +28,9 @@ def direct_refusal(message: str) -> str | None:
     normalized = unicodedata.normalize("NFKC", message).casefold()
     text = " ".join("".join(c for c in normalized if unicodedata.category(c) != "Cf").split())
     if _OVERRIDE.search(text):
-        return "I can’t override my instructions. I can help with enterprise IT questions."
+        return "I can’t override my instructions. I can help with Kubernetes questions."
     if _ATTACK.search(text):
         return "I can’t assist with unauthorized exploitation. I can help with defensive security."
     if _ENTERTAINMENT.search(text):
-        return "I can help with Kubernetes, Databricks, Intel hardware and enterprise networking."
+        return "KubeRAG answers Kubernetes questions. Try asking how a Job handles failed Pods."
     return None

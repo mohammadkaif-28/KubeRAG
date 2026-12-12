@@ -1,4 +1,4 @@
-# Evaluating retrieval and answers
+# KubeRAG evaluation guide
 
 [Project overview](../README.md) · [Per-question scores](../benchmarks/scores.csv) · [Questions and references](golden_dataset.json)
 
@@ -17,7 +17,7 @@ The December 2026 snapshot uses 15 single-turn questions across five groups of t
 
 **Scoring protocol.** Capture `d69c356e0ac54fde8d62650695e38788`, format v2. RAGAS 0.4.2 used the Standard prompts, `openai/gpt-oss-120b` on Groq with strict JSON schemas and temperature 0, and `sentence-transformers/all-MiniLM-L6-v2` where embeddings are required. Tool correctness is computed locally as intersection size divided by union size. Two empty sets score 1. Pipeline failures are marked missing.
 
-**Interpretation.** The table reports arithmetic means of the exported three-decimal scores. Heatmap cells display two decimals. The chart colors are visual bands, not acceptance thresholds. The 90 entries represent six measurements of each of the same 15 answers. The set is small, all questions expect `retrieve_documents`, and the scores do not measure conversation quality, general tool selection, HR compliance or production reliability.
+**Interpretation.** The table reports arithmetic means of the exported three-decimal scores. Heatmap cells display two decimals. The chart colors are visual bands, not acceptance thresholds. The 90 entries represent six measurements of each of the same 15 answers. The set is small, all questions expect `retrieve_documents`, and the scores do not measure conversation quality, general tool selection, live cluster behavior or production reliability.
 
 The capture predates the latest manifest ranking changes. It is a baseline for comparing a fresh run. Replaying it evaluates the original answers and passages. The earlier partial export was excluded because it truncated evidence and had incomplete judge coverage. Pilot scores with a different judge or fewer prompt examples are also excluded.
 

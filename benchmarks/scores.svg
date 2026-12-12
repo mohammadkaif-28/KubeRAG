@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 490" role="img">
-<title>RAG evaluation across 15 questions</title>
+<title>KubeRAG evaluation across 15 questions</title>
 <desc>Six rows show individual scores and their means. Exact values are in scores.csv.</desc>
 <rect width="1160" height="490" rx="20" fill="#101c2e"/>
 <g font-family="Segoe UI, Arial, sans-serif" fill="#f1f6fa">
-<text x="34" y="51" font-size="28" font-weight="700">Answer quality and retrieval</text>
+<text x="34" y="51" font-size="28" font-weight="700">KubeRAG · Answer quality and retrieval</text>
 <text x="1126" y="50" text-anchor="end" font-size="18" fill="#9ce8db">90 / 90 scored</text>
 <path d="M34 78 H1126 M34 425 H1126" stroke="#364456"/>
 <text x="34" y="111" font-size="15" fill="#abc0d5">METRIC</text>

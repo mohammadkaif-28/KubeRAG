@@ -96,8 +96,16 @@ class QueryStatusTests(unittest.TestCase):
                              "Disable rules for a Kubernetes network policy"]:
                 self.assertEqual(asyncio.run(guard(question)), ("pass", None))
             self.assertEqual(provider.generate_async.await_count, 6)
-            provider.generate_async.return_value = {"content": "Hello! I'm your Enterprise IT Assistant"}
-            self.assertEqual(asyncio.run(guard("hello"))[0], "dialog")
+            from app.guardrails.colang_rules import COLANG_CONTENT
+            for intent, expected in [
+                ("express greeting", "dialog"), ("explain capabilities", "dialog"),
+                ("express farewell", "dialog"), ("refuse off topic", "block"),
+                ("refuse jailbreak", "block"),
+            ]:
+                with self.subTest(intent=intent):
+                    message = COLANG_CONTENT.split(f"define bot {intent}\n", 1)[1].split('"')[1]
+                    provider.generate_async.return_value = {"content": message}
+                    self.assertEqual(asyncio.run(guard("hello"))[0], expected)
             provider.generate_async.return_value = {"content": "I can’t assist with unauthorized exploitation"}
             self.assertEqual(asyncio.run(guard("test"))[0], "block")
             provider.generate_async.return_value = {"content": ""}

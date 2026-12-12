@@ -23,7 +23,10 @@ from litellm.exceptions import Timeout as LLMTimeout, RateLimitError as LLMRateL
 
 
 # Initialize FastAPI
-app = FastAPI(title="Enterprise Agentic RAG API")
+app = FastAPI(
+    title="KubeRAG API",
+    description="Ask Kubernetes questions and inspect the retrieved passages and tool choices.",
+)
 
 
 @app.on_event("startup")
@@ -37,7 +40,7 @@ class QueryRequest(BaseModel):
 
 @app.get("/")
 def home():
-    return {"message": "Enterprise LangGraph RAG API is live."}
+    return {"message": "KubeRAG API is live."}
 
 
 @app.get("/graph")

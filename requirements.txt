@@ -1,5 +1,5 @@
 # ==============================================================================
-# ENTERPRISE AGENTIC RAG - REQUIREMENTS (Local, No GCP)
+# KubeRAG - Python dependencies
 # ==============================================================================
 
 # --- CORE API & WEB FRAMEWORK ---

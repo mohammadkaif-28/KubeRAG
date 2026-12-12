@@ -1,12 +1,18 @@
-# HR Policy Assistant · Conversational RAG
+# KubeRAG · Kubernetes documentation assistant
 
-A document assistant that answers follow-up questions, shows the passages it retrieved, and lets you inspect where an answer fell short. FastAPI serves the chat API, LangGraph routes each turn, and a separate evaluation pipeline scores saved responses.
+Ask about Kubernetes Jobs, autoscaling or `kubectl`, then inspect the passages behind the answer. KubeRAG uses LangGraph to plan follow-ups, Qdrant and FlashRank to find relevant documentation, and Gemini through LiteLLM to generate answers.
 
-**Current scope** — The project targets HR policy search. The working prototype and the benchmark below use Kubernetes and Databricks documentation. HR policy accuracy and production readiness are still open questions.
+> **Try a conversation**
+>
+> What does `parallelism` control in the `job-wq-2` manifest?
+>
+> How many Pods can run at once in that example?
 
-[View the 15 scored questions](benchmarks/scores.csv) · [Trace a request](app/agents/graph.py) · [Run locally](#run-locally) · [Evaluation guide](evals/README.md)
+[Architecture](#architecture) · [Run locally](#run-locally) · [Per-question scores](benchmarks/scores.csv) · [Evaluation guide](evals/README.md)
 
 ## What the evaluation found
+
+The saved benchmark covers **12 Kubernetes questions and 3 Databricks questions**. The figures below describe that mixed set. A dedicated multi-turn Kubernetes evaluation is still pending.
 
 **All 90 scores are present.** The judge found every answer grounded in the retrieved text, yet answer correctness averaged **0.716**. Two questions explain why these metrics need to be read together.
 
@@ -27,22 +33,30 @@ python benchmarks/report.py
 
 The script matches question IDs and text against the [reference dataset](evals/golden_dataset.json), recalculates the six means from the exported CSV and checks the chart. [Benchmark notes](evals/README.md#reading-the-benchmark) explain the sample, rounding and limitations. The raw captures and source documents stay local.
 
-## How a question becomes an answer
+## Architecture
+
+The [indexer](app/ingestion/processor.py) parses documents and stores text with Gemini embeddings in Qdrant. A separate text index helps match literal names such as `job-wq-2`. Both searches read from the same collection.
+
+For each chat turn, [FastAPI](app/main.py) checks the input before invoking [LangGraph](app/agents/graph.py). The planner can use the previous turn to resolve phrases such as "that example" into a standalone search query.
 
 ```mermaid
 flowchart TD
-    UI[Streamlit chat] --> API[FastAPI /query]
-    API --> Gate{Input checks and NeMo}
-    Gate -->|Block or handle dialog| Direct[Direct response]
-    Gate -->|Pass| Plan{LangGraph planner}
-    Plan -->|Conversation| Answer[Gemini via LiteLLM]
-    Plan -->|Technical query| Search[Qdrant vector and identifier search]
-    Search --> Rank[FlashRank and lexical ranking]
-    Rank -->|Up to five passages| Answer
-    Rank -->|No usable text| Empty[Explain missing evidence]
-    Answer --> Result[Answer and retrieved passages]
-    Result -. Saved response .-> Eval[RAGAS and tool checks]
+    UI["KubeRAG chat"] --> API["FastAPI /query"]
+    API --> Gate{"Input checks and NeMo"}
+    Gate -->|Block or handle dialog| Direct["Direct response"]
+    Gate -->|Pass| Plan{"LangGraph planner"}
+    Plan -->|Conversation| Chat["Gemini via LiteLLM"]
+    Chat --> ChatResult["Conversational reply"]
+    Plan -->|Technical query| Search["Qdrant vector and identifier search"]
+    Search --> Rank["FlashRank and lexical ranking"]
+    Rank -->|Up to five passages| Answer["Gemini via LiteLLM"]
+    Rank -->|No usable text| Empty["Explain missing evidence"]
+    Answer --> Result["Answer and retrieved passages"]
+    Result -.->|Evaluation runs only| Capture["Saved responses"]
+    Capture --> Eval["RAGAS and tool checks"]
 ```
+
+The [evaluation pipeline](evals/pipeline.py) starts a fresh thread for each reference question. It records the answer, passages and tool calls so that [scoring](evals/scoring.py) can resume without repeating retrieval or generating new answers. Normal chat requests do not call the Groq judge.
 
 | Engineering decision | How it works |
 | --- | --- |
@@ -57,8 +71,8 @@ flowchart TD
 Use Python 3.11 and PowerShell. The offline report above works independently of these setup steps.
 
 ```powershell
-git clone https://github.com/mohammadkaif-28/hr-policy-assistant.git
-cd hr-policy-assistant
+git clone https://github.com/mohammadkaif-28/KubeRAG.git
+cd KubeRAG
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
@@ -112,7 +126,7 @@ The [evaluation dashboard](http://localhost:8502) compares captured answers, ref
 
 ## Limits and next steps
 
-- Evaluate HR policies with permissioned documents, explicit access rules, unanswerable questions and multi-turn tests.
+- Test multi-turn Kubernetes troubleshooting, ambiguous resource names and questions the indexed documents cannot answer.
 - Preserve file names and page references through reranking. The chat currently exposes retrieved text.
 - Replace in-process conversation memory and cache with durable, user-isolated storage before deployment. A `thread_id` identifies a conversation and provides no authentication.
 

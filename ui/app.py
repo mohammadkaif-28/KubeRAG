@@ -28,8 +28,8 @@ except Exception as e:
 
 # --- PAGE CONFIG ---
 st.set_page_config(
-    page_title="Enterprise Agentic RAG",
-    page_icon="🤖",
+    page_title="KubeRAG | Kubernetes Assistant",
+    page_icon=":material/hub:",
     layout="wide",
 )
 
@@ -49,19 +49,26 @@ if "messages" not in st.session_state:
 
 # --- SIDEBAR ---
 with st.sidebar:
-    st.title("🧠 Agent OS")
+    st.subheader("KubeRAG")
+    st.caption("Kubernetes documentation assistant")
     st.markdown("---")
     st.success(f"Logfire: {LOGFIRE_STATUS}")
     st.info(f"Memory ID: {st.session_state.session_id[:8]}")
     
-    if st.button("🗑️ Clear History & Memory", width="stretch", type="primary"):
+    if st.button("🗑️ New conversation", width="stretch", type="primary"):
         logfire.warn(f"🗑️ Memory Wipe Triggered for session: {st.session_state.session_id}")
         st.session_state.messages = []
         st.session_state.session_id = str(uuid.uuid4())
         st.rerun()
 
 # --- MAIN CHAT ---
-st.title("🤖 Enterprise Agentic Assistant")
+st.title("KubeRAG")
+st.caption("Ask about Kubernetes and inspect the passages behind each answer.")
+if not st.session_state.messages:
+    with st.container(border=True):
+        st.markdown("**Try a question from the Kubernetes docs**")
+        st.markdown("- How do HPA and VPA differ?\n- What does parallelism control in a Job?\n- How can I check a Job's status with kubectl?")
+        st.caption("Follow up in the same conversation to keep the context.")
 
 
 # Display history
@@ -71,7 +78,7 @@ for message in st.session_state.messages:
         st.markdown(message["content"])
 
 # Chat Input
-if prompt := st.chat_input("Ask about your documentation..."):
+if prompt := st.chat_input("Ask about Kubernetes Jobs, autoscaling or kubectl..."):
     # START TRACE: User Interaction
     with logfire.span("💬 User Chat Interaction", user_query=prompt, session_id=st.session_state.session_id):
         

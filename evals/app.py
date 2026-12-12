@@ -28,7 +28,7 @@ from evals.scoring import JudgeUnavailableError
 # Page config
 # ─────────────────────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="Enterprise RAG — Eval Suite",
+    page_title="KubeRAG | Evaluation",
     page_icon="🧪",
     layout="wide",
 )
@@ -183,9 +183,9 @@ golden = st.session_state.golden
 # ─────────────────────────────────────────────────────────────────────────────
 # Header
 # ─────────────────────────────────────────────────────────────────────────────
-st.title("🧪 Enterprise RAG — Evaluation Suite")
+st.title("KubeRAG \u00b7 Evaluation")
 st.caption(
-    "Step 1: Review ground truth → Step 2: Run live pipeline → Step 3: Score with RAGAS"
+    "Review reference answers, inspect retrieved passages and compare RAGAS scores."
 )
 st.divider()
 
@@ -203,7 +203,7 @@ tab1, tab2, tab3 = st.tabs(
 with tab1:
     st.subheader("Ground Truth Dataset")
     st.markdown(
-        "These are the **golden Q&A pairs** built by parsing your real enterprise documents. "
+        "The bundled benchmark includes Kubernetes and Databricks questions. "
         "Each entry has a question, a reference answer (ground truth), and the expected tool the RAG agent should call."
     )
 
@@ -218,7 +218,7 @@ with tab1:
         })
     df_golden = pd.DataFrame(rag_rows)
     st.dataframe(df_golden, width="stretch", hide_index=True)
-    st.caption(f"✅ {len(rag_rows)} golden RAG samples from 5 enterprise docs")
+    st.caption(f"✅ {len(rag_rows)} reference questions")
 
     st.divider()
 
