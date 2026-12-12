@@ -1,172 +1,121 @@
-# HR Policy Assistant
+# HR Policy Assistant · Conversational RAG
 
-A document question-answering application with an ingestion pipeline and a conversational retrieval pipeline built using FastAPI, LangGraph, Qdrant, Gemini, LiteLLM, and Streamlit.
+A document assistant that answers follow-up questions, shows the passages it retrieved, and lets you inspect where an answer fell short. FastAPI serves the chat API, LangGraph routes each turn, and a separate evaluation pipeline scores saved responses.
 
-**Current milestone: ingestion and retrieval implemented; formal RAG evaluation pending.** Local manual testing has produced answers to Kubernetes and scaling questions. This confirms basic interaction, not measured accuracy or grounding.
+**Current scope** — The project targets HR policy search. The working prototype and the benchmark below use Kubernetes and Databricks documentation. HR policy accuracy and production readiness are still open questions.
 
-The project is intended for HR policy assistance. The current planner and guardrail prompts target enterprise IT topics such as Kubernetes, Intel hardware, and networking. HR-specific configuration and validation remain future work.
+[View the 15 scored questions](benchmarks/scores.csv) · [Trace a request](app/agents/graph.py) · [Run locally](#run-locally) · [Evaluation guide](evals/README.md)
 
-## Project progress
+## What the evaluation found
 
-| Component | Current status |
+**All 90 scores are present.** The judge found every answer grounded in the retrieved text, yet answer correctness averaged **0.716**. Two questions explain why these metrics need to be read together.
+
+![15 questions scored on six metrics. Mean faithfulness 1.000, answer relevancy 0.876, context precision 0.903, context recall 0.978, answer correctness 0.716 and tool correctness 1.000.](benchmarks/scores.svg)
+
+- **Q2 · The right passage came late.** Asked about `parallelism` in `job-wq-2`, the assistant explained the concurrency limit and returned the value `2`. Context recall was **1.000**, but precision was **0.250**. The key passage appeared fourth. The [ranking code](app/services/retrieval/ranking_service.py) now prioritizes matching manifest names and fields. A fresh capture is needed to measure the effect.
+- **Q7 · A short answer met a longer reference.** Asked for a Databricks CLI command, the assistant returned `databricks jobs get <job-id>`. The reference also gave an example and described several output fields. Faithfulness was **1.000** and correctness was **0.406**. This is a reason to review what the question requires before making every answer longer.
+
+**Method.** Each question started a separate conversation. RAGAS 0.4.2 used GPT-OSS 120B on Groq as judge, with local MiniLM embeddings for the metrics that need them. Tool correctness compares the expected and observed sets of tools. All 15 questions expected retrieval, so the perfect tool score only covers that route. A separate [guardrail smoke test](evals/golden_dataset.json) passed six cases, three expected blocks and three expected passes.
+
+### Verify the numbers in seconds
+
+With Python 3.11, run this from the repository root. No packages, keys or server required.
+
+```shell
+python benchmarks/report.py
+```
+
+The script matches question IDs and text against the [reference dataset](evals/golden_dataset.json), recalculates the six means from the exported CSV and checks the chart. [Benchmark notes](evals/README.md#reading-the-benchmark) explain the sample, rounding and limitations. The raw captures and source documents stay local.
+
+## How a question becomes an answer
+
+```mermaid
+flowchart TD
+    UI[Streamlit chat] --> API[FastAPI /query]
+    API --> Gate{Input checks and NeMo}
+    Gate -->|Block or handle dialog| Direct[Direct response]
+    Gate -->|Pass| Plan{LangGraph planner}
+    Plan -->|Conversation| Answer[Gemini via LiteLLM]
+    Plan -->|Technical query| Search[Qdrant vector and identifier search]
+    Search --> Rank[FlashRank and lexical ranking]
+    Rank -->|Up to five passages| Answer
+    Rank -->|No usable text| Empty[Explain missing evidence]
+    Answer --> Result[Answer and retrieved passages]
+    Result -. Saved response .-> Eval[RAGAS and tool checks]
+```
+
+| Engineering decision | How it works |
 | --- | --- |
-| Document parsing and chunking | Implemented |
-| Gemini embeddings and Qdrant indexing | Implemented |
-| Conversation-aware query planning | Implemented; follow-up quality needs evaluation |
-| Vector retrieval and FlashRank reranking | Implemented |
-| Context-based answer generation | Implemented; grounding needs evaluation |
-| FastAPI API and Streamlit chat UI | Implemented and manually exercised locally |
-| NeMo Guardrails | Integrated; effectiveness not benchmarked |
-| Offline regression tests | Included; separate from answer-quality evaluation |
-| Formal RAG evaluation | Pending; no quality scores reported |
-| Production deployment | Pending |
+| [Preserve context across turns](app/agents/nodes/planner.py) | The planner uses recent messages to resolve follow-ups. A technical question still triggers retrieval when it repeats an earlier question. |
+| [Keep exact identifiers](app/services/retrieval/qdrant_service.py) | Qdrant returns up to 15 distinct vector candidates. A text index adds candidates for identifiers such as `job-wq-2`. |
+| [Rank long passages](app/services/retrieval/ranking_service.py) | FlashRank scores overlapping windows. Reciprocal rank fusion combines semantic, lexical and original candidate ranks. The responder receives the original passages. |
+| [Handle missing evidence](app/agents/nodes/responder.py) | Empty retrieval skips generation. A retrieval outage returns HTTP 503. Rate limits and model timeouts have separate error responses. |
+| [Resume interrupted evaluations](evals/scoring.py) | Scores are keyed by metric, configuration and inputs. A restart reuses completed work. Failed samples stay visible as missing values. |
 
-## How it works
+## Run locally
 
-### Ingestion
-
-1. Load PDF, DOCX, PPTX, HTML, or TXT documents from a directory.
-2. Group paragraphs into chunks with a target of 1,500 characters and zero overlap. This is paragraph-based chunking, not embedding-based semantic segmentation; individual long paragraphs can exceed the target.
-3. Save extracted chunks locally as JSON.
-4. Generate vectors with `gemini-embedding-2-preview` (3,072 dimensions).
-5. Index vectors and text payloads in the Qdrant `enterprise_rag` collection using cosine distance.
-
-### Retrieval and answering
-
-1. The Streamlit interface sends a question and session-specific `thread_id` to FastAPI.
-2. NeMo Guardrails processes the input before the graph runs.
-3. The LangGraph planner uses recent conversation history to produce a standalone search query or route a conversational request directly to the responder.
-4. Technical questions use Gemini query embeddings to retrieve up to 15 candidates from Qdrant.
-5. FlashRank reranks candidates and keeps up to 5 chunks. If reranking fails, the original retrieval order is used.
-6. The responder sends the context and conversation history through the LiteLLM Python SDK to Gemini. Its prompt instructs it to answer from the supplied context and acknowledge insufficient evidence.
-7. The UI displays the answer, workflow status, and expandable retrieved context.
-
-LangGraph memory and LiteLLM response caching are in-process. They are not durable across backend restarts. The current gateway configures one model, `gemini/gemini-3.5-flash-lite`; it does not configure a secondary model fallback or require a separate LiteLLM proxy server.
-
-## Technology stack
-
-| Purpose | Implementation |
-| --- | --- |
-| Backend | FastAPI, Uvicorn |
-| Chat interface | Streamlit |
-| Workflow and memory | LangGraph, MemorySaver |
-| LLM access | LiteLLM SDK and LangChain LiteLLM integration |
-| Generation | Gemini, configured in `app/gateway/client.py` |
-| Embeddings | Gemini embedding-2-preview, 3,072 dimensions |
-| Vector database | Qdrant |
-| Reranking | FlashRank |
-| Guardrails | NVIDIA NeMo Guardrails |
-| Parsing | Unstructured, pypdf, pdfplumber, BeautifulSoup and Office parsers |
-| Observability | Logfire instrumentation; optional LangSmith tracing |
-
-## Local setup
-
-Use Python 3.11. Run the following from the repository root in PowerShell:
+Use Python 3.11 and PowerShell. The offline report above works independently of these setup steps.
 
 ```powershell
+git clone https://github.com/mohammadkaif-28/hr-policy-assistant.git
+cd hr-policy-assistant
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Configure `.env`:
+Set `GEMINI_API_KEY`, `QDRANT_CLUSTER_ENDPOINT` and `QDRANT_API_KEY` in `.env`. The chat uses [Gemini through the LiteLLM SDK](app/gateway/client.py). `JUDGE_GROQ` is only needed for live scoring. Keep tracing off when working with sensitive data.
 
-| Variable | Purpose |
-| --- | --- |
-| `GEMINI_API_KEY` | Access to the configured generation and embedding models |
-| `QDRANT_CLUSTER_ENDPOINT` | Qdrant cluster URL |
-| `QDRANT_API_KEY` | Qdrant cluster credentials |
-| `QDRANT_TIMEOUT_SECONDS` | Qdrant timeout; defaults to 15 seconds |
-| `LOGFIRE_SEND_TO_LOGFIRE` | Set to `false` for local logging without remote export |
-| `LANGSMITH_TRACING` | Set to `false` to disable optional LangSmith tracing |
-| `BACKEND_URL` | Optional UI backend URL; defaults to `http://localhost:8000` |
+### Index a document
 
-For remote tracing, configure the corresponding provider credentials (`LOGFIRE_TOKEN` or `LANGSMITH_API_KEY`). Model access and quotas depend on your provider account. The model identifiers above describe this repository's configuration.
-
-### Ingest documents
-
-Place documents in `DATA/true_data/`, then run:
+Place a PDF, DOCX, PPTX, HTML or TXT file in `DATA/true_data/`. Use a collection you control. If it already contains the same documents, skip ingestion to avoid duplicate points.
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.ingestion.processor DATA/true_data true
+python -m app.ingestion.processor DATA/true_data true
+python -m app.services.retrieval.setup_search_index
+python -m app.services.retrieval.check_connection
 ```
 
-The final argument labels the source type as `true`. Inspect `processed_data/true/` for extracted chunks and the indexing logs or Qdrant collection for successful uploads. JSON is written before embeddings are requested, so a JSON file alone does not confirm indexing.
+The [ingestion pipeline](app/ingestion/processor.py) groups paragraphs with a 1,500-character target and zero overlap. Long paragraphs can exceed the target. It writes JSON locally, then indexes 3,072-dimensional Gemini embeddings in the `enterprise_rag` cosine collection. Ingestion and search must use the same [embedding model](app/services/retrieval/embedding.py).
 
-Use the same embedding model for ingestion and retrieval. Re-running ingestion assigns new point IDs and can create duplicates; skip this step if your documents are already indexed.
+### Start the API and chat
 
-### Check Qdrant connectivity
+Use separate terminals with the virtual environment activated.
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.services.retrieval.check_connection
+python -m uvicorn app.main:app --port 8000
 ```
-
-This read-only diagnostic checks connectivity, collection dimensions, point count, and sample text payloads. It does not evaluate answer quality or test Gemini. HTTPS cloud URLs without an explicit port use REST port 443; explicit ports are respected.
-
-### Start the application
-
-Backend terminal:
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+python -m streamlit run ui/app.py --server.port 8501
 ```
 
-UI terminal:
+Open [chat](http://localhost:8501) or [FastAPI docs](http://localhost:8000/docs). For a Kubernetes corpus, try a question followed by a short follow-up using the same thread.
 
 ```powershell
-.\.venv\Scripts\python.exe -m streamlit run ui/app.py
+foreach ($q in @('What is Horizontal Pod Autoscaling?', 'Which metrics does it use?')) {
+    $body = @{ q = $q; thread_id = 'demo-hpa' } | ConvertTo-Json
+    Invoke-RestMethod -Method Post -Uri http://localhost:8000/query -ContentType application/json -Body $body |
+        Select-Object answer, tools_called, guardrail_action, sources
+}
 ```
 
-Open the chat at [localhost:8501](http://localhost:8501) and API documentation at [localhost:8000/docs](http://localhost:8000/docs).
-
-### API example
+### Test and evaluate
 
 ```powershell
-$body = @{ q = 'What is Kubernetes?'; thread_id = 'local-demo' } | ConvertTo-Json
-Invoke-RestMethod -Uri 'http://localhost:8000/query' -Method Post -ContentType 'application/json' -Body $body
+python -m pytest tests -q
+python -m streamlit run evals/app.py --server.port 8502
 ```
 
-Reuse the thread ID for follow-up questions. Use distinct IDs for separate conversations. The response contains `question`, `answer`, `status`, `sources`, and a legacy `thought_process` field containing workflow labels such as search terms and chunk counts.
+The [evaluation dashboard](http://localhost:8502) compares captured answers, references and ranked passages. Load a saved run to inspect its scores without contacting a judge. A fresh checkout includes the public scorecard. To collect your own responses and score them, follow the [evaluation guide](evals/README.md).
 
-## Failure handling
+## Limits and next steps
 
-- Embedding or vector retrieval errors return HTTP 503 and skip answer generation.
-- A search with no usable context returns `status: no_context` and skips generation.
-- Model timeouts handled by the API return HTTP 504; other unhandled failures return HTTP 500.
-- Guardrail-handled responses are identified separately and skip retrieval.
-- Embedding failures do not silently switch to a different embedding model.
+- Evaluate HR policies with permissioned documents, explicit access rules, unanswerable questions and multi-turn tests.
+- Preserve file names and page references through reranking. The chat currently exposes retrieved text.
+- Replace in-process conversation memory and cache with durable, user-isolated storage before deployment. A `thread_id` identifies a conversation and provides no authentication.
 
-## Regression checks
+## Project origin
 
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
-The tests cover planner routing, gateway behavior, error handling, embedding consistency, empty-context handling, and in-memory Qdrant retrieval. These checks do not measure end-to-end answer correctness, retrieval relevance, or guardrail robustness.
-
-## Current limitations and next steps
-
-- Build an evaluation set with questions, reference answers, and supporting passages; measure context precision, context recall, faithfulness, and answer relevancy.
-- Validate follow-up questions, unsupported questions, and domain switching.
-- Refine answer formatting and explanations; manual testing has shown formatting artifacts and answers that jump from scaling directly to autoscaling.
-- Preserve document names and page metadata through reranking for traceable citations. The current UI shows retrieved text chunks, not verified page-level citations.
-- Adapt prompts and guardrails to HR policies and validate against HR documents.
-- Add ingestion deduplication and persistent conversation storage.
-- Address deployment requirements including authentication, user isolation, and dependency pinning before production use.
-
-Evaluation-related dependencies in `requirements.txt` do not imply that evaluation has been completed. No benchmark results are claimed at this milestone.
-
-## Repository layout
-
-| Path | Purpose |
-| --- | --- |
-| `app/ingestion/` | Document loaders, paragraph chunking, indexing |
-| `app/services/retrieval/` | Embeddings, Qdrant search, reranking and diagnostics |
-| `app/agents/` | LangGraph state, graph, planner, retriever and responder |
-| `app/gateway/` | LiteLLM model routing and caching |
-| `app/guardrails/` | NeMo configuration and input gate |
-| `app/main.py` | FastAPI endpoints |
-| `ui/app.py` | Local Streamlit interface |
-| `tests/` | Offline regression checks |
-
-Credentials, local environments, raw documents (`DATA/`), and extracted chunks (`processed_data/`) are excluded by `.gitignore`. Keep private source documents and API keys out of commits.
+Adapted from [d-hackmt/8hr-MARATHON](https://github.com/d-hackmt/8hr-MARATHON). This implementation replaces Portkey with LiteLLM, adds identifier-aware ranking and explicit route reporting, and separates response capture from resumable scoring and offline review.

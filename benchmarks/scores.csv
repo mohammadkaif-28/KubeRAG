@@ -1,0 +1,16 @@
+id,question,faithfulness,answer_relevancy,context_precision,context_recall,answer_correctness,tool_correctness
+1,How do you start Redis for a Kubernetes work queue?,1.000,1.000,1.000,1.000,0.987,1.000
+2,What does the parallelism field do in the Kubernetes job-wq-2 manifest?,1.000,0.847,0.250,1.000,0.803,1.000
+3,How do you fill the Redis work queue with tasks using the CLI?,1.000,1.000,1.000,1.000,0.856,1.000
+4,What is the difference between HPA and VPA in Kubernetes?,1.000,0.698,1.000,1.000,0.984,1.000
+5,How do you install the Metrics Server for Kubernetes pod autoscaling?,1.000,0.687,1.000,1.000,0.716,1.000
+6,Which kubectl commands confirm that the Metrics Server is collecting data?,1.000,0.746,1.000,1.000,0.808,1.000
+7,What Databricks CLI command retrieves the details of a specific job?,1.000,0.865,1.000,1.000,0.406,1.000
+8,When should you use the Databricks REST API instead of the CLI or SDK?,1.000,0.966,1.000,1.000,0.836,1.000
+9,What are the three main developer tools for managing Databricks jobs programmatically?,1.000,0.980,1.000,1.000,0.856,1.000
+10,What are the valid restart policy values for a Kubernetes Job pod?,1.000,1.000,0.700,1.000,0.720,1.000
+11,What are the completions and parallelism fields in a Kubernetes Job spec?,1.000,0.843,0.756,1.000,0.609,1.000
+12,Which Kubernetes API group does a Job resource belong to?,1.000,0.823,1.000,1.000,0.429,1.000
+13,How do you start a local Kubernetes cluster using Minikube?,1.000,0.978,1.000,1.000,0.532,1.000
+14,What kubectl command checks the status of a running Kubernetes Job?,1.000,0.888,0.833,0.667,0.491,1.000
+15,How do you verify that the core Kubernetes components are running after starting Minikube?,1.000,0.825,1.000,1.000,0.703,1.000
