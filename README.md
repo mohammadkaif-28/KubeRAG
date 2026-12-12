@@ -1,4 +1,4 @@
-# KubeRAG · Kubernetes documentation assistant
+# KubeRAG — Agentic Kubernetes Assistant
 
 Ask about Kubernetes Jobs, autoscaling or `kubectl`, then inspect the passages behind the answer. KubeRAG uses LangGraph to plan follow-ups, Qdrant and FlashRank to find relevant documentation, and Gemini through LiteLLM to generate answers.
 
