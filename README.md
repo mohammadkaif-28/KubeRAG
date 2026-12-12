@@ -10,20 +10,50 @@ Ask about Kubernetes Jobs, autoscaling or `kubectl`, then inspect the passages b
 
 [Architecture](#architecture) · [Run locally](#run-locally) · [Per-question scores](benchmarks/scores.csv) · [Evaluation guide](evals/README.md)
 
-## What the evaluation found
+## V3 evaluation
 
-The saved benchmark covers **12 Kubernetes questions and 3 Databricks questions**. The figures below describe that mixed set. A dedicated multi-turn Kubernetes evaluation is still pending.
+**Answer correctness improved from 0.716 to 0.794 on the same 15 development questions.** Ten scores increased and five decreased. The 0.850 goal remains open. These are fresh pipeline responses from commit `0248cd2`, scored with the original GPT-OSS 120B judge configuration. Earlier prompt experiments are excluded.
+
+| Measure | Baseline | V3 | Paired questions |
+| --- | ---: | ---: | ---: |
+| Answer correctness, all domains | 0.716 | 0.794 | 15/15 |
+| Answer correctness, Kubernetes | 0.720 | 0.842 | 12/12 |
+| Answer correctness, Databricks | 0.699 | 0.605 | 3/3 |
+| Context precision, matched subset | 0.945 | 0.977 | 13/15 |
+| Tool correctness | 1.000 | 1.000 | 15/15 |
+
+The largest gains were on Job API details (Q12) and Minikube startup (Q13). All three Databricks scores fell. For example, Q7 returned the CLI command but omitted the example and output details in the reference.
+
+**Scoring coverage.** Two context precision calls failed JSON validation (Q2 and Q5). Both are excluded from both columns of the paired comparison. The original 15-question precision was 0.903. The full V3 precision is unknown. The local budget paused scoring with faithfulness at 1/15, context recall at 4/15 and answer relevancy at 0/15. Blank cells in the [V3 scores](benchmarks/v3-development.csv) are missing. Only the baseline has complete coverage across all six metrics.
+
+### Independent Kubernetes retrieval check
+
+The frozen set contains 27 standalone cases, five follow-ups with a preceding turn in the same thread, and three questions requiring live cluster data. The questions were held out during tuning and use the same document collection. All 35 final responses were captured.
+
+| Answerable cases | Any expected passage at rank 1 | Any in top 5 | All in top 5 |
+| --- | ---: | ---: | ---: |
+| Standalone | 22/27 | 25/27 | 24/27 |
+| Follow-ups | 5/5 | 5/5 | 5/5 |
+| Combined | 27/32 | 30/32 | 29/32 |
+
+The [retrieval audit](benchmarks/v3-heldout.csv) checks whether a complete reference excerpt occurs in a returned passage after whitespace normalization. It found 46 of 50 excerpts. A paraphrase can miss this check. These counts measure evidence retrieval only. Held-out RAGAS scores are pending.
+
+**Abstention needs work.** In a manual review, one of three responses explicitly explained that live data was unavailable. Another request was blocked as off-topic and the third received a monitoring command without a clear limitation. None invented the requested live value.
+
+## Original baseline
+
+The baseline covers 12 Kubernetes questions and three Databricks questions.
 
 **All 90 scores are present.** The judge found every answer grounded in the retrieved text, yet answer correctness averaged **0.716**. Two questions explain why these metrics need to be read together.
 
 ![15 questions scored on six metrics. Mean faithfulness 1.000, answer relevancy 0.876, context precision 0.903, context recall 0.978, answer correctness 0.716 and tool correctness 1.000.](benchmarks/scores.svg)
 
-- **Q2 · The right passage came late.** Asked about `parallelism` in `job-wq-2`, the assistant explained the concurrency limit and returned the value `2`. Context recall was **1.000**, but precision was **0.250**. The key passage appeared fourth. The [ranking code](app/services/retrieval/ranking_service.py) now prioritizes matching manifest names and fields. A fresh capture is needed to measure the effect.
+- **Q2 · The right passage came late.** Asked about `parallelism` in `job-wq-2`, the assistant explained the concurrency limit and returned the value `2`. Context recall was **1.000**, but precision was **0.250**. The key passage appeared fourth. The [ranking code](app/services/retrieval/ranking_service.py) now prioritizes matching manifest names and fields. The same passage ranked first in the V3 capture, although the judge could not score precision for this case.
 - **Q7 · A short answer met a longer reference.** Asked for a Databricks CLI command, the assistant returned `databricks jobs get <job-id>`. The reference also gave an example and described several output fields. Faithfulness was **1.000** and correctness was **0.406**. This is a reason to review what the question requires before making every answer longer.
 
 **Method.** Each question started a separate conversation. RAGAS 0.4.2 used GPT-OSS 120B on Groq as judge, with local MiniLM embeddings for the metrics that need them. Tool correctness compares the expected and observed sets of tools. All 15 questions expected retrieval, so the perfect tool score only covers that route. A separate [guardrail smoke test](evals/golden_dataset.json) passed six cases, three expected blocks and three expected passes.
 
-### Verify the numbers in seconds
+### Verify the baseline in seconds
 
 With Python 3.11, run this from the repository root. No packages, keys or server required.
 
