@@ -1,12 +1,15 @@
 import time
 import re
 import math
+from threading import Lock
+import onnxruntime as ort
 from collections import Counter
 import logfire
 from flashrank import Ranker, RerankRequest
 
 # Lazy initialization - Ranker is loaded on first use to ensure logfire.configure() has run
 _ranker = None
+_rank_lock = Lock()
 
 _TOKEN = re.compile(r"[a-z0-9]+(?:[-_.][a-z0-9]+)*")
 _FIELD = re.compile(r'(?m)^[ \t-]*["\x27]?([a-z][\w.-]*)["\x27]?[ \t]*:[ \t]*\S')
@@ -103,9 +106,22 @@ def _get_ranker() -> Ranker:
         logfire.info("🧠 Initializing FlashRank Model (TinyBERT) locally...")
         try:
             # We use a specific cache directory to avoid permission issues in production
-            _ranker = Ranker(cache_dir="/tmp/flashrank")
+            candidate = Ranker(cache_dir="/tmp/flashrank")
         except Exception:
-            _ranker = Ranker()
+            candidate = Ranker()
+        # FlashRank 0.2.10 creates a default session. Reopen the same local model
+        # with bounded CPU parallelism and release temporary tensors after each call.
+        try:
+            model, = candidate.model_dir.glob("*.onnx")
+            options = ort.SessionOptions()
+            options.enable_cpu_mem_arena = False
+            options.enable_mem_pattern = False
+            options.intra_op_num_threads = 4
+            candidate.session = ort.InferenceSession(str(model), sess_options=options,
+                                                    providers=["CPUExecutionProvider"])
+        except Exception:
+            logfire.warn("Keeping the default FlashRank session")
+        _ranker = candidate
     return _ranker
 
 
@@ -126,7 +142,6 @@ def rerank_documents(query: str, documents: list[str], top_n: int = 5) -> list[s
     logfire.info(f"📡 [Reranker] Sending {len(documents)} docs to FlashRank Cross-Encoder...")
 
     try:
-        ranker = _get_ranker()
         
         # FlashRank expects a list of dictionaries with 'id' and 'text'
         # Rank overlapping windows so long paragraphs/code do not hide evidence
@@ -139,7 +154,8 @@ def rerank_documents(query: str, documents: list[str], top_n: int = 5) -> list[s
                 owners[passage_id] = doc_index
                 passages.append({"id": passage_id, "text": text[offset:offset + 1000]})
         request = RerankRequest(query=query, passages=passages)
-        results = ranker.rerank(request)
+        with _rank_lock:
+            results = _get_ranker().rerank(request)
         ranked_ids = list(dict.fromkeys(owners[res['id']] for res in sorted(results, key=lambda r: r['score'], reverse=True)))
         # Fuse semantic reranking with lexical and original vector ranks. Exact
         # code fields should not disappear merely because a prose window scores well.

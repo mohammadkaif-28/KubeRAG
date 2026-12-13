@@ -40,3 +40,20 @@ Memory and limits reset on restart. Keep a single worker. The server tracks up
 to 32 threads, removing old checkpoints on later traffic after 30 minutes idle
 or on the next request after 12 turns. UI history can outlast server memory.
 One query can invoke multiple models. Set provider quotas independently.
+
+## Memory sizing before deployment
+
+FlashRank uses the same TinyBERT model and full window batch, with serialized
+inference, four intra-op CPU threads and ONNX memory patterns and CPU arena
+disabled. If session tuning fails, check logs for fallback to the default session.
+LangSmith tracing is opt-in. LiteLLM uses its bundled model cost map by default.
+Set LITELLM_LOCAL_MODEL_COST_MAP=False to allow remote updates.
+
+Windows Python 3.11 offline replay of 15 development questions with five saved
+passages each preserved all ordered passage IDs. Baseline process working set
+after replay was 588 MiB. Optimized runs ended at 435-457 MiB, with peaks of
+522-543 MiB. Warm median reranking rose from 92 ms to 118-147 ms in these runs.
+A synthetic test pooling three five-passage sets per request reached 790 MiB
+peak. These are process measurements without live provider calls. They do not
+establish a container limit. Test actual 15-candidate retrieval, long inputs,
+concurrency and cold startup under Linux before choosing the hosting tier.

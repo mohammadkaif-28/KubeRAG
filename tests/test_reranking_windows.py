@@ -1,9 +1,30 @@
 """Retrieval must preserve diverse evidence and rank long-document tails."""
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from app.services.retrieval import ranking_service
 
 class WindowRankingTests(unittest.TestCase):
+    def test_cpu_session_keeps_original_model(self):
+        with patch.object(ranking_service, "_ranker", None), patch.object(
+            ranking_service, "Ranker"
+        ) as ranker, patch.object(ranking_service.ort, "InferenceSession") as session:
+            ranker.return_value.model_dir.glob.return_value = ["tiny.onnx"]
+            result = ranking_service._get_ranker()
+            self.assertIs(result.session, session.return_value)
+            self.assertEqual(session.call_args.args[0], "tiny.onnx")
+            self.assertFalse(session.call_args.kwargs["sess_options"].enable_cpu_mem_arena)
+            self.assertIs(result, ranking_service._get_ranker())
+            ranker.assert_called_once()
+
+    def test_default_session_survives_tuning_failure(self):
+        candidate = Mock()
+        original = candidate.session
+        candidate.model_dir.glob.return_value = []
+        with patch.object(ranking_service, "_ranker", None), patch.object(
+            ranking_service, "Ranker", return_value=candidate
+        ):
+            self.assertIs(ranking_service._get_ranker().session, original)
+
     def test_prioritize_assignment_in_named_manifest_without_losing_support(self):
         docs = ["View status for media-worker with kubectl",
                 "name: media-worker-old\n  replicas: 9",
