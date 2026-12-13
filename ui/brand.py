@@ -6,6 +6,9 @@ def header(label):
     <style>
     .kr-brand {display:flex;align-items:center;gap:12px;font-size:22px;
       font-weight:750;letter-spacing:-.8px;margin-bottom:12px}
+    .kr-mark {display:grid;place-items:center;width:39px;height:41px;
+      background:linear-gradient(145deg,#488aff,#154bc9);color:white;font:800 23px system-ui;
+      clip-path:polygon(50% 0,91% 20%,100% 63%,73% 100%,27% 100%,0 63%,9% 20%)}
     .kr-brand small {font-size:12px;letter-spacing:.3px;font-weight:500;
       border-left:1px solid #8495ae66;padding-left:12px;opacity:.78}
     [data-testid="stMainBlockContainer"] {padding-top:4.6rem}
@@ -19,8 +22,4 @@ def header(label):
     [data-testid="stMetric"] {border:1px solid #8195b344;border-radius:14px;padding:12px}
     @media(max-width:640px){.st-key-prompts button{min-height:60px}.kr-brand{font-size:19px}}
     </style>
-    <div class="kr-brand"><svg aria-hidden="true" width="40" height="42" viewBox="0 0 40 42">
-    <path fill="#2964eb" d="M20 0 36 8 40 25 29 40 11 40 0 25 4 8Z"/>
-    <path d="M12 11V30M13 22L27 11M18 18L28 30" stroke="white" stroke-width="3" fill="none"/>
-    <g fill="#baf5ff"><circle cx="27" cy="11" r="3"/><circle cx="28" cy="30" r="3"/>
-    <circle cx="12" cy="22" r="3"/></g></svg>KubeRAG<small>""" + label + "</small></div>")
+    <div class="kr-brand"><span class="kr-mark" aria-hidden="true">K</span>KubeRAG<small>""" + label + "</small></div>")

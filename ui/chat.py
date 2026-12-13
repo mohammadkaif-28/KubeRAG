@@ -106,7 +106,10 @@ def render(cloud=False):
         st.caption("THIS SESSION")
         for thread, history in reversed(state.chats.items()):
             if history:
-                title = history[0]["content"]
+                title = next((m["content"] for m in history
+                              if m["role"] == "user" and
+                              m["content"].lower().strip(" !?.") not in {"hi", "hey", "hello"}),
+                             history[0]["content"])
                 st.button(title[:40] + ("..." if len(title) > 40 else ""), key=thread,
                           icon=":material/chat_bubble_outline:", width="stretch",
                           type="secondary" if thread == state.session_id else "tertiary",
@@ -129,6 +132,8 @@ def render(cloud=False):
         st.caption("Try a follow-up in the same chat to keep the context.")
     for item in state.messages:
         message(item)
+    if state.messages:
+        st.space("large")
     prompt = st.chat_input("Ask about Kubernetes...") or prompt
     if prompt and prompt.strip():
         state.messages.append(dict(role="user", content=prompt.strip()))
