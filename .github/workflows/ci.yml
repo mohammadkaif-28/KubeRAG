@@ -1,0 +1,111 @@
+name: KubeRAG CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GEMINI_API_KEY: ci-placeholder
+      LOGFIRE_SEND_TO_LOGFIRE: "false"
+      LANGSMITH_TRACING: "false"
+      RAGAS_DO_NOT_TRACK: "true"
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      HF_HUB_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-ci.txt
+      - run: python -m pip check
+      - run: python -m unittest discover -s tests -v
+
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GEMINI_API_KEY: ci-placeholder
+      QDRANT_CLUSTER_ENDPOINT: https://example.invalid
+      QDRANT_API_KEY: ci-placeholder
+      KUBERAG_API_KEY: ci-placeholder-for-isolated-local-container-tests
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker compose config --quiet
+      - run: docker compose up --build --wait --wait-timeout 240
+      - run: docker compose exec -T frontend python container_smoke.py
+      - if: failure()
+        run: docker compose logs --tail 60
+      - if: always()
+        run: docker compose down
+
+  deploy:
+    needs: [tests, containers]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.KUBERAG_AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      RUNTIME: ${{ vars.GCP_RUNTIME_SA }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build before cloud authentication
+        run: docker build --target backend -t kuberag:local .
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deploy backend
+        run: |
+          set -euo pipefail
+          host="${REGION}-docker.pkg.dev"
+          image="$host/$PROJECT/kuberag/api:$GITHUB_SHA"
+          gcloud auth configure-docker "$host" --quiet
+          docker tag kuberag:local "$image"
+          docker push "$image"
+          gcloud run deploy kuberag-api --project="$PROJECT" --region="$REGION" \
+            --image="$image" --port=8000 --memory=2Gi --cpu=1 --concurrency=2 \
+            --min-instances=0 --max-instances=1 --cpu-throttling --timeout=180 \
+            --service-account="$RUNTIME" --set-env-vars=KUBERAG_ENV=production \
+            --set-secrets=GEMINI_API_KEY=kuberag-gemini:latest,QDRANT_API_KEY=kuberag-qdrant:latest,QDRANT_CLUSTER_ENDPOINT=kuberag-endpoint:latest,KUBERAG_API_KEY=kuberag-shared:latest \
+            --quiet
+          gcloud run services describe kuberag-api --region="$REGION" --format='value(status.url)'
+
+  frontend:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git push origin HEAD:refs/heads/demo-release

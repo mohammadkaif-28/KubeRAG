@@ -1,0 +1,9 @@
+-r requirements-backend.txt
+-r requirements-ui.txt
+ragas==0.4.2
+langchain-community==0.4.2
+langchain-google-vertexai
+instructor
+tiktoken
+nest-asyncio
+pandas
