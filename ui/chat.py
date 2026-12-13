@@ -119,7 +119,7 @@ def render(cloud=False):
                   disabled=not state.messages)
         st.caption("Chat history stays in this browser session. Clearing removes the local conversation.")
 
-    header("Kubernetes assistant")
+    header("Kubernetes assistant", centered=True)
     prompt = None
     if not state.messages:
         st.space("medium")

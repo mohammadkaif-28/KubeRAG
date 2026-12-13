@@ -1,11 +1,13 @@
 import streamlit as st
 
 
-def header(label):
+def header(label, *, centered=False):
+    alignment = " kr-center" if centered else ""
     st.html("""
     <style>
     .kr-brand {display:flex;align-items:center;gap:12px;font-size:22px;
       font-weight:750;letter-spacing:-.8px;margin-bottom:12px}
+    .kr-brand.kr-center {justify-content:center}
     .kr-mark {display:grid;place-items:center;width:39px;height:41px;
       background:linear-gradient(145deg,#488aff,#154bc9);color:white;font:800 23px system-ui;
       clip-path:polygon(50% 0,91% 20%,100% 63%,73% 100%,27% 100%,0 63%,9% 20%)}
@@ -22,4 +24,4 @@ def header(label):
     [data-testid="stMetric"] {border:1px solid #8195b344;border-radius:14px;padding:12px}
     @media(max-width:640px){.st-key-prompts button{min-height:60px}.kr-brand{font-size:19px}}
     </style>
-    <div class="kr-brand"><span class="kr-mark" aria-hidden="true">K</span>KubeRAG<small>""" + label + "</small></div>")
+    <div class="kr-brand""" + alignment + """"><span class="kr-mark" aria-hidden="true">K</span>KubeRAG<small>""" + label + "</small></div>")
