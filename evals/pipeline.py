@@ -7,6 +7,11 @@ import uuid
 from pathlib import Path
 import requests
 
+def backend_headers():
+    key = os.getenv("KUBERAG_API_KEY")
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
 API_URL = os.getenv('BACKEND_URL', 'http://localhost:8000').rstrip('/') + '/query'
 DELAY_BETWEEN_CALLS = 10
 REQUEST_TIMEOUT = 180
@@ -45,7 +50,7 @@ def run_pipeline(golden_dataset, progress_callback=None):
             progress_callback(i, len(samples), sample['question'], 'calling')
         started = time.monotonic()
         try:
-            resp = requests.post(API_URL, json={'q':sample['question'], 'thread_id':f'eval-{run_id}-{i}'}, timeout=REQUEST_TIMEOUT)
+            resp = requests.post(API_URL, headers=backend_headers(), allow_redirects=False, json={'q':sample['question'], 'thread_id':f'eval-{run_id}-{i}'}, timeout=REQUEST_TIMEOUT)
             sample['http_status'] = resp.status_code
             resp.raise_for_status()
             data = resp.json()

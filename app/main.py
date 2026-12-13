@@ -11,13 +11,18 @@ load_dotenv()
 logfire.configure(token=os.getenv("LOGFIRE_TOKEN"))
 
 # Now safe to import app modules - logfire is already active
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Response, Depends
+from uuid import uuid4
+from time import monotonic
+from app.access import Access
+
+access = Access()
 from fastapi.responses import JSONResponse
 from app.agents.graph import rag_agent
 from app.guardrails import initialize_rails, guard
 from app.services.retrieval.errors import RetrievalUnavailableError
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ConfigDict
 from typing import Optional
 from litellm.exceptions import Timeout as LLMTimeout, RateLimitError as LLMRateLimitError
 
@@ -34,8 +39,15 @@ def startup_event():
     initialize_rails()
 
 class QueryRequest(BaseModel):
-    q: str
-    thread_id: Optional[str] = "default_user"
+    model_config = ConfigDict(str_strip_whitespace=True)
+    q: str = Field(min_length=1, max_length=2000)
+    thread_id: Optional[str] = Field(default=None, min_length=1, max_length=128,
+                                     pattern=r"^[a-zA-Z0-9_.:-]+$")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
 
 
 @app.get("/")
@@ -43,7 +55,7 @@ def home():
     return {"message": "KubeRAG API is live."}
 
 
-@app.get("/graph")
+@app.get("/graph", dependencies=[Depends(access.authenticate)])
 def get_graph_image():
     """
     Returns the Mermaid image of the agent's workflow.
@@ -55,13 +67,22 @@ def get_graph_image():
         return {"error": f"Could not generate graph image: {e}"}
 
 
-@app.post("/query")
+@app.post("/query", dependencies=[Depends(access.authenticate)])
 async def query(request: QueryRequest):
     """
     Executes the LangGraph RAG flow with memory using a POST request.
     """
-    q = request.q
-    thread_id = request.thread_id
+    thread_id = request.thread_id or uuid4().hex
+    access.begin(thread_id, lambda name: rag_agent.checkpointer.delete_thread(name))
+    start = monotonic()
+    try:
+        return await run_query(request.q, thread_id)
+    finally:
+        access.active.discard(thread_id)
+        logfire.info("Query duration", elapsed_ms=round((monotonic() - start) * 1000))
+
+
+async def run_query(q, thread_id):
 
     initial_state = {
         "messages": [{"role": "user", "content": q}],

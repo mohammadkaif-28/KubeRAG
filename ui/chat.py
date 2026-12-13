@@ -72,12 +72,21 @@ def message(item):
                     st.text(str(step))
 
 
-def ask(url, prompt, traced):
+def ask(url, prompt, traced, key):
     try:
         with (logfire.span("KubeRAG query") if traced else nullcontext()):
             response = requests.post(url.rstrip("/") + "/query",
                                      json={"q": prompt, "thread_id": st.session_state.session_id},
-                                     timeout=(5, 180))
+                                     headers={"Authorization": f"Bearer {key}"} if key else {},
+                                     allow_redirects=False, timeout=(5, 180))
+        if response.status_code in (401, 403):
+            return dict(role="assistant", content="Backend access denied. Check server configuration.", error=True)
+        if response.status_code == 429:
+            wait = response.headers.get("Retry-After")
+            hint = f"Retry in {wait} seconds." if wait else "Please retry later."
+            return dict(role="assistant", content="Request limit reached. " + hint, error=True)
+        if response.status_code == 422:
+            return dict(role="assistant", content="Enter a question of up to 2,000 characters.", error=True)
         data = response.json()
         if not response.ok or data.get("status") == "error" or not data.get("answer"):
             error = data.get("answer") or "No answer returned. Check the backend and try again."
@@ -100,6 +109,7 @@ def render(cloud=False):
     except FileNotFoundError:
         config = {}
     url = config.get("BACKEND_URL") or os.getenv("BACKEND_URL", "http://localhost:8000")
+    key = config.get("KUBERAG_API_KEY") or os.getenv("KUBERAG_API_KEY", "")
     traced = tracing(config.get("LOGFIRE_TOKEN") or os.getenv("LOGFIRE_TOKEN"), cloud)
     state = st.session_state
     if "chats" not in state:
@@ -124,7 +134,7 @@ def render(cloud=False):
         st.divider()
         st.button("Clear current chat", icon=":material/delete_outline:", on_click=clear,
                   disabled=not state.messages)
-        st.caption("Chat history stays in this browser session. Clearing removes the local conversation.")
+        st.caption("History is local to this session. Backend memory may reset after 12 requests, inactivity or a restart.")
 
     header("Kubernetes assistant", centered=True)
     prompt = None
@@ -141,10 +151,10 @@ def render(cloud=False):
         message(item)
     if state.messages:
         st.space("large")
-    prompt = st.chat_input("Ask about Kubernetes...") or prompt
+    prompt = st.chat_input("Ask about Kubernetes...", max_chars=2000) or prompt
     if prompt and prompt.strip():
         state.messages.append(dict(role="user", content=prompt.strip()))
         message(state.messages[-1])
         with st.spinner("Waiting for KubeRAG...", show_time=True):
-            state.messages.append(ask(url, prompt.strip(), traced))
+            state.messages.append(ask(url, prompt.strip(), traced, key))
         st.rerun()

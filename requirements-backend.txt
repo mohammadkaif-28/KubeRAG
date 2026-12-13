@@ -1,0 +1,17 @@
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+python-dotenv==1.2.4
+requests==2.34.2
+numpy==2.4.6
+langchain-google-genai==4.4.3
+qdrant-client==1.20.0
+flashrank==0.2.10
+langchain==1.5.2
+langgraph==1.2.24
+langchain-community==0.4.2
+pydantic==2.14.4
+logfire[fastapi,requests]==6.1.0
+nemoguardrails==0.25.0
+langchain-nvidia-ai-endpoints==1.5.0
+litellm==1.113.1
+langchain-litellm==0.12.0

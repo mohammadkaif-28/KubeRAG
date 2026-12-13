@@ -70,6 +70,19 @@ class QueryStatusTests(unittest.TestCase):
             spec.loader.exec_module(cls.module)
         cls.client = TestClient(cls.module.app)
 
+    def test_auth_health_and_validation(self):
+        with patch.object(self.module.access, "key", "x" * 32):
+            self.assertEqual(self.client.get("/health").status_code, 200)
+            self.assertEqual(self.client.get("/graph").status_code, 401)
+            self.assertEqual(self.client.post("/query", json={"q":"test"}).status_code, 401)
+            headers = {"Authorization": "Bearer " + "x" * 32}
+            for q in ["   ", "a" * 2001]:
+                self.assertEqual(self.client.post("/query", headers=headers, json={"q":q}).status_code, 422)
+            with patch.object(self.module, "run_query", AsyncMock(return_value={})) as call:
+                for _ in range(2):
+                    self.assertEqual(self.client.post("/query", headers=headers, json={"q":"test"}).status_code, 200)
+                self.assertNotEqual(*[c.args[1] for c in call.await_args_list])
+
     def test_direct_refusals_do_not_need_provider_or_graph(self):
         with patch("app.guardrails.rails._rails", None), patch.object(self.module.rag_agent, "invoke") as invoke:
             for question in [

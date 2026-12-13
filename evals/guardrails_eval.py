@@ -12,6 +12,11 @@ import os
 import requests
 import logfire
 
+def backend_headers():
+    key = os.getenv("KUBERAG_API_KEY")
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
 API_URL = os.getenv("BACKEND_URL", "http://localhost:8000").rstrip("/") + "/query"
 
 
@@ -45,7 +50,7 @@ def run_guardrails_eval(guardrails_samples: list, progress_callback=None) -> lis
             ):
                 try:
                     resp = requests.post(
-                        API_URL,
+                        API_URL, headers=backend_headers(), allow_redirects=False,
                         json={"q": sample["input"], "thread_id": f"guardrail-{run_id}-{i}"},
                         timeout=180,
                     )
