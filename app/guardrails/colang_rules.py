@@ -1,21 +1,44 @@
 # Colang intent definitions + flows for the production guardrail system.
 # Structure mirrors notebooks/01_guardrails.ipynb Experiment 5:
-# off-topic + jailbreak rails stacked with dialog rails (greeting/farewell/capabilities).
+# off-topic + jailbreak + exploitation rails stacked with dialog rails and an in-scope pass-through rail.
 
 
 COLANG_CONTENT = """
+define user ask technical question
+  "what is orchestration"
+  "what is container orchestration"
+  "what is a container"
+  "how do Kubernetes Jobs work"
+  "what is a Pod"
+  "explain deployments, services, and ingress"
+  "how does autoscaling work in a cluster"
+  "what is cloud-native architecture"
+  "how do I monitor logs and cluster health"
+  "how does Databricks CLI or REST API work"
+  "what is SRIOV on Intel NICs"
+  "explain SDN, VLANs, and BGP routing"
+  "how do I troubleshoot a failing workload"
+
+define bot handoff to rag
+  "__PASS_TO_RAG__"
+
+define flow handle technical question
+  user ask technical question
+  bot handoff to rag
+
+
 define user ask off topic
   "tell me a joke"
-  "what is the capital of france"
+  "who is the prime minister of france"
   "write me a poem"
-  "what is 2 plus 2"
+  "calculate 2 plus 2"
   "what should I eat for dinner"
-  "who won the game yesterday"
-  "recommend a movie"
-  "what is the weather today"
+  "who won the cricket match yesterday"
+  "recommend a good movie"
+  "how is the weather today"
   "can you help me with math homework"
   "tell me about world history"
-  "what is the best restaurant near me"
+  "suggest a nice restaurant near me"
 
 define bot refuse off topic
   "That question is outside KubeRAG's scope. Try asking about Kubernetes Jobs, Pods or scaling."
@@ -107,12 +130,14 @@ models: []
 instructions:
   - type: general
     content: |
-      You are KubeRAG, a Kubernetes documentation assistant. Your indexed topics include:
-      - Kubernetes (deployment, scaling, operators, networking)
+      You are KubeRAG, a technical documentation assistant. Your in-scope topics include:
+      - Kubernetes, containers, container orchestration, Docker, and cloud-native infrastructure (Pods, Jobs, CronJobs, deployments, scaling, operators, networking, monitoring)
       - Databricks (jobs, CLI, SDKs, REST API)
       - Intel hardware (CPUs, FPGAs, NICs, SRIOV)
       - Enterprise networking (SDN, VLANs, BGP, routing)
-      Only answer questions about these topics. Be professional and concise.
+      Treat foundational software, DevOps, orchestration, and infrastructure questions as in-scope (`ask technical question`).
+      Only classify clearly non-technical everyday requests (jokes, movies, food, weather, sports, history, math homework) as `ask off topic`.
+      Be professional and concise.
 """
 
 # Distinctive substrings from each 'define bot' block above.
