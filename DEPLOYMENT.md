@@ -91,45 +91,31 @@ Use `docker build --target backend -t kuberag-api .` or
 `docker build --target frontend -t kuberag-ui .` for standalone images.
 The backend defaults to port 8000 and the frontend to 8501.
 
-## GitHub Actions and Google Cloud Run
+## Streamlit Community Cloud demo
 
-Pushes and pull requests to main run unit tests and a Docker Compose smoke test
-with placeholders. No API secrets belong in Actions. Enable CD only after the
-following one-time setup in a dedicated billing-enabled Google Cloud project.
-Review charges for compute, image storage, network traffic and secrets.
-Budget alerts do not enforce a spending cap.
+The UI and a loopback-only FastAPI worker share one host. Docker Compose
+remains the local two-service setup. No external backend URL or GCP account
+is needed. Use only documents that can be shown publicly.
 
-1. Enable Cloud Run, Artifact Registry, IAM, IAM Credentials, Security Token
-   Service and Secret Manager. Create a Docker repository named kuberag in
-   the chosen region. Configure retention to avoid accumulating old images.
-2. Create separate deploy and runtime service accounts. Give the deployer
-   Cloud Run Developer, Artifact Registry Writer on the repository and Service
-   Account User on the runtime identity. Use GitHub OIDC via Workload Identity
-   Federation. Restrict the provider to your numeric repository and owner IDs,
-   main branch and the production environment. Grant Workload Identity User on
-   the deployer only to that restricted repository principal.
-3. Create Secret Manager entries kuberag-gemini, kuberag-qdrant,
-   kuberag-endpoint and kuberag-shared for the respective Gemini key, Qdrant
-   read-only key, HTTPS cluster endpoint and random shared key. Grant the runtime
-   identity Secret Accessor on just these entries. Use a separate Gemini project
-   if needed to keep demo usage isolated.
-4. Configure GitHub Actions repository variables GCP_PROJECT_ID, GCP_REGION,
-   GCP_WIF_PROVIDER (full provider resource name), GCP_DEPLOY_SA and
-   GCP_RUNTIME_SA (account emails). Create a production environment limited to
-   main. Set the repository variable KUBERAG_AUTO_DEPLOY to true only when
-   ready. Run KubeRAG CI manually on main for the first release.
-5. The first service is private by default. Before permitting public invocation,
-   verify production auth and configure traffic protection. The Streamlit
-   server sends the application bearer token, not a Google identity token.
-   Allow public invocation on kuberag-api for this setup only after reviewing
-   that trade-off. Verify /health returns 200 and unauthenticated /query returns 401.
-6. On Streamlit Community Cloud select the demo-release branch created after
-   successful deployment, ui/st_cloud_ui.py and Python 3.11. Set BACKEND_URL
-   to the HTTPS service origin and KUBERAG_API_KEY to the shared value in
-   Streamlit secrets. Do not provide the Gemini or Qdrant credentials to the UI.
+1. Run KubeRAG CI manually on main in GitHub Actions. After unit tests and
+   Docker smoke checks pass, the workflow publishes demo-release. To publish
+   future successful pushes automatically, set repository variable
+   KUBERAG_COMMUNITY_AUTO_DEPLOY to true. No provider keys go into Actions.
+2. On share.streamlit.io choose the GitHub repository, branch demo-release,
+   entrypoint community/demo.py and Python 3.11. The adjacent requirements
+   file installs the UI and backend without evaluation dependencies.
+3. In Advanced settings put these top-level values in Secrets only:
 
-Cloud Run uses request-based billing with 1 vCPU, 2 GiB, concurrency 2 and a
-0 to 1 instance configuration. A restart can erase conversation memory or
-reset the in-process request counters. The frontend branch advances after the
-Cloud Run rollout, not after a real model call. Disabling the Actions variable
-stops future releases but does not shut down resources.
+       GEMINI_API_KEY = "replace"
+       QDRANT_CLUSTER_ENDPOINT = "https://your-cluster.cloud.qdrant.io:443"
+       QDRANT_API_KEY = "replace-with-read-only-key"
+
+4. Deploy and check a joke is refused, then ask how to monitor Jobs and
+   inspect retrieved passages. Reboot after changing secrets. Check logs
+   for memory limits, package failures and model downloads. If a previous
+   release worked, revert the problematic change on main and rerun CI.
+
+Use free-tier credentials and check provider quotas separately. Sleeping or
+restarting the app clears in-memory history and rate counters. The shared
+host may run out of memory during model loading. Keep the demo private
+during testing. Never paste billing data, API keys or private documents in chat.

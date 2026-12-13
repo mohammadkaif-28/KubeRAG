@@ -57,50 +57,9 @@ jobs:
       - if: always()
         run: docker compose down
 
-  deploy:
+  community-release:
     needs: [tests, containers]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.KUBERAG_AUTO_DEPLOY == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: production
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      PROJECT: ${{ vars.GCP_PROJECT_ID }}
-      REGION: ${{ vars.GCP_REGION }}
-      RUNTIME: ${{ vars.GCP_RUNTIME_SA }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Build before cloud authentication
-        run: docker build --target backend -t kuberag:local .
-      - uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOY_SA }}
-          project_id: ${{ vars.GCP_PROJECT_ID }}
-      - uses: google-github-actions/setup-gcloud@v3
-      - name: Deploy backend
-        run: |
-          set -euo pipefail
-          host="${REGION}-docker.pkg.dev"
-          image="$host/$PROJECT/kuberag/api:$GITHUB_SHA"
-          gcloud auth configure-docker "$host" --quiet
-          docker tag kuberag:local "$image"
-          docker push "$image"
-          gcloud run deploy kuberag-api --project="$PROJECT" --region="$REGION" \
-            --image="$image" --port=8000 --memory=2Gi --cpu=1 --concurrency=2 \
-            --min-instances=0 --max-instances=1 --cpu-throttling --timeout=180 \
-            --service-account="$RUNTIME" --set-env-vars=KUBERAG_ENV=production \
-            --set-secrets=GEMINI_API_KEY=kuberag-gemini:latest,QDRANT_API_KEY=kuberag-qdrant:latest,QDRANT_CLUSTER_ENDPOINT=kuberag-endpoint:latest,KUBERAG_API_KEY=kuberag-shared:latest \
-            --quiet
-          gcloud run services describe kuberag-api --region="$REGION" --format='value(status.url)'
-
-  frontend:
-    needs: deploy
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.KUBERAG_COMMUNITY_AUTO_DEPLOY == 'true'))
     runs-on: ubuntu-latest
     permissions:
       contents: write

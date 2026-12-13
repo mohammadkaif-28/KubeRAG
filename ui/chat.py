@@ -100,7 +100,7 @@ def ask(url, prompt, traced, key):
     return dict(role="assistant", content=error, error=True)
 
 
-def render(cloud=False):
+def render(cloud=False, local_api=None):
     st.set_page_config(page_title="KubeRAG | Kubernetes Assistant", page_icon=":material/hub:", layout="centered")
     if not cloud:
         load_dotenv(Path(__file__).resolve().parents[1] / ".env")
@@ -110,6 +110,8 @@ def render(cloud=False):
         config = {}
     url = config.get("BACKEND_URL") or os.getenv("BACKEND_URL", "http://localhost:8000")
     key = config.get("KUBERAG_API_KEY") or os.getenv("KUBERAG_API_KEY", "")
+    if local_api:
+        url, key = local_api
     traced = tracing(config.get("LOGFIRE_TOKEN") or os.getenv("LOGFIRE_TOKEN"), cloud)
     state = st.session_state
     if "chats" not in state:
