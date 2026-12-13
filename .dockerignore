@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!requirements-backend.txt
+!requirements-ui.txt
+!app/*.py
+!app/agents/**/*.py
+!app/gateway/*.py
+!app/guardrails/*.py
+!app/services/**/*.py
+!ui/*.py
+!scripts/container_smoke.py
