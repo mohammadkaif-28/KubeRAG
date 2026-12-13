@@ -39,6 +39,10 @@ def planner_node(state: AgentState):
        Example: "what is database scaling" -> "database scaling horizontal vertical"
        Example after a discussion of HPA: "how does it work" -> "Kubernetes Horizontal Pod Autoscaler HPA operation metrics"
     
+    Preserve the requested resource and task. A general Pod question must
+    not be narrowed to one controller. Do not expand Job status or monitoring
+    into CronJobs, logs or troubleshooting unless requested. Resolve ambiguous
+    follow-ups from history, but let an explicit topic change take precedence.
     Keep exact identifiers, manifest names and field names from the question.
     Do not replace precise technical terms with broader synonyms.
     Output ONLY 'CONVERSATIONAL' or the search query.

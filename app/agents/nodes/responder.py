@@ -4,6 +4,41 @@ from app.agents.state import AgentState
 from app.gateway import gateway_completion, extract_cache_status
 
 
+_RESOURCE = re.compile(r"\b(cronjob|job|pod|deployment|replicaset|statefulset|daemonset)s?\b", re.I)
+
+
+def resource_guidance(question: str, evidence: str) -> str:
+    """Resource mentions are hints, not evidence of ownership or applicability."""
+    asked = set(_RESOURCE.findall(question.casefold()))
+    seen = set(_RESOURCE.findall(evidence.casefold()))
+    rules = [
+        "If evidence covers only a narrower scenario, name that scope in the "
+        "first sentence and briefly say what remains unspecified. Never generalize "
+        "an example to every environment."
+    ]
+    if asked or seen:
+        rules.append(
+            "Check the surrounding lines of each command. Keep names, placeholders "
+            "and selectors within the same example. Use related resources only for "
+            "a documented relationship or requested comparison."
+        )
+    if asked == {"pod"} and seen - asked:
+        rules.append(
+            "Distinguish container restarts from controller-specific Pod replacement. "
+            "If only Job-managed Pods are covered, say so explicitly."
+        )
+    if "job" in asked and "cronjob" not in asked and "cronjob" in seen:
+        rules.append(
+            "For standalone Jobs exclude CronJob-specific commands and placeholders. "
+            "If logs are requested, use a Pod belonging to the same Job. Respect "
+            "an explicit CronJob relationship in a follow-up."
+        )
+    if asked and re.search(r"\b(monitor(?:ing)?|status|progress)\b", question, re.I):
+        if not re.search(r"\b(logs?|logging|debug\w*|troubleshoot\w*)\b", question, re.I):
+            rules.append("Focus on status. Omit log commands and log disclaimers.")
+    return " ".join(rules)
+
+
 def answer_guidance(question: str) -> str:
     """Select answer structure from user intent without supplying factual answers."""
     text = question.casefold()
@@ -129,6 +164,7 @@ def generate_node(state: AgentState):
         "{user_msg}"
         """
 
+        prompt += "\n" + resource_guidance(user_msg, full_context)
         guidance = answer_guidance(user_msg)
         if guidance:
             prompt += (
