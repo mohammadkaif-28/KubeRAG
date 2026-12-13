@@ -72,12 +72,17 @@ class RetrievalTests(unittest.TestCase):
 
 
 class GroundingTests(unittest.TestCase):
+    def test_verification_and_lookup_require_different_evidence(self):
+        self.assertIn("success indicator", answer_guidance("How do I verify a rollout?"))
+        self.assertIn("key fields", answer_guidance("Which CLI command retrieves details?"))
+        self.assertEqual(answer_guidance("Just the CLI command for details"), "")
+
     def test_guidance_only_for_matching_tasks(self):
         for q in ["How do I start a cluster?", "What is an API gateway?",
                   "Just the supported values", "Show only the kubectl status command"]:
             self.assertEqual(answer_guidance(q), "")
         self.assertIn("group and version", answer_guidance("Which API group owns this object?"))
-        self.assertIn("log commands", answer_guidance("Which CLI command shows task progress?"))
+        self.assertIn("log commands only on explicit request", answer_guidance("Which CLI command shows task progress?"))
 
     def test_options_explained_after_evidence(self):
         response = Mock()

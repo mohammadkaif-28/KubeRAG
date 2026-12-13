@@ -9,6 +9,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from ui.brand import header
+from ui.evidence import command_sources
 
 PROMPTS = [
     ("compare_arrows", "How do HPA and VPA differ?"),
@@ -54,6 +55,12 @@ def message(item):
             st.markdown(item["content"])
         sources = item.get("sources")
         if sources:
+            matches = command_sources(item["content"], sources)
+            if matches:
+                with st.expander("Exact command matches", icon=":material/link:"):
+                    for command, refs in matches.items():
+                        st.code(command, language="bash")
+                        st.caption("Retrieved passage numbers: " + ", ".join(map(str, refs)))
             with st.expander(f"Retrieved passages ({len(sources)})", icon=":material/menu_book:"):
                 for i, passage in enumerate(sources, 1):
                     st.caption(f"PASSAGE {i:02}")

@@ -24,12 +24,23 @@ def answer_guidance(question: str) -> str:
             "a restriction on editing it after creation, summarize that constraint in "
             "one sentence and attribute it to the guide."
         )
-    if re.search(r"\b(status|progress)\b", text) and re.search(r"\b(kubectl|commands?|cli)\b", text):
+    if re.search(r"\b(verify|confirm|healthy|readiness)\b", text):
         return (
-            "Give the status command and its key output indicators. Then list documented "
-            "per-resource inspection and log commands with their purpose, where relevant. "
-            "Distinguish live streaming from reading stored logs. Do not infer availability "
-            "of historical logs from a streaming example."
+            "Give the verification command, its scope and the documented success "
+            "indicator. Explain which field or value to check when available."
+        )
+    if re.search(r"\b(cli|command|kubectl)\b", text) and re.search(
+        r"\b(details|configuration|metadata)\b", text
+    ):
+        return (
+            "Give the lookup command and one documented example if available. "
+            "Summarize the output format and key fields in one sentence."
+        )
+    if re.search(r"\b(status|progress)\b", text):
+        return (
+            "Start with the status check. Explain the decisive indicator and how "
+            "to interpret it. Include a single-resource inspection command if useful. "
+            "Include log commands only on explicit request."
         )
     return ""
 
@@ -91,12 +102,9 @@ def generate_node(state: AgentState):
           any automatic configuration or defaults that affect the user's next action.
           Skip download progress and separate health checks unless asked.
         - Installing a component: give one documented method and its brief install check.
-        - Checking status: give the primary command and key indicators. If the documents
-          provide them, add concise commands for inspecting a single resource and
-          reading its logs. Distinguish viewing logs from following a live stream.
-        - Verifying readiness: state what to check, the scope, and the expected healthy
-          state. For a detailed lookup, give one short invocation example and identify
-          the important fields returned. Never claim you ran a command.
+        - Keep commands for one example together. Use the same resource throughout.
+          When a step lists resources, use a placeholder for a name from that list.
+          Never claim you ran a command. Discuss unavailable features only if asked.
         - Identifying an API or resource: distinguish group from version, and include
           documented stability and any directly relevant constraints on changing it.
         - For a field or policy, explain what each requested value does and any
@@ -124,7 +132,7 @@ def generate_node(state: AgentState):
         guidance = answer_guidance(user_msg)
         if guidance:
             prompt += (
-                "\nPrioritize the following coverage over the suggested length. "
+                "\nStay concise and cover only the requested tasks. "
                 "Include only details supported by the supplied passages. " + guidance
             )
 
