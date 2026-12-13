@@ -1,89 +1,51 @@
+"""Gemini Embedding 2 REST calls with one vector per indexed text."""
 import time
-import logfire
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
+
+import requests
+
 from app.config import settings
 
 BATCH_SIZE = 50
 _GEMINI_DIM = 3072
+_MODEL = "models/gemini-embedding-2"
+_URL = "https://generativelanguage.googleapis.com/v1beta/" + _MODEL
 
-_active_model = None
-_model_type: str | None = None  # "gemini"
 
-
-# ── Model initialisation ───────────────────────────────────────────────────────
-
-def _probe_gemini():
-    """Verify the same Gemini model used to build the indexed vectors."""
-    try:
-        model = GoogleGenerativeAIEmbeddings(
-            model="models/gemini-embedding-2-preview",
-            google_api_key=settings.GEMINI_API_KEY,
+def _request(texts: list[str], *, batch: bool) -> list[list[float]]:
+    if not settings.GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY is required for embeddings")
+    # Embedding 2 takes raw content without the legacy taskType field.
+    items = [{"model": _MODEL, "content": {"parts": [{"text": text}]},
+              "outputDimensionality": _GEMINI_DIM} for text in texts]
+    method = "batchEmbedContents" if batch else "embedContent"
+    payload = {"requests": items} if batch else items[0]
+    for attempt in range(4):
+        response = requests.post(
+            f"{_URL}:{method}", headers={"x-goog-api-key": settings.GEMINI_API_KEY},
+            json=payload, timeout=(5, 30), allow_redirects=False,
         )
-        vector = model.embed_query("probe")
-        if len(vector) != _GEMINI_DIM:
-            raise ValueError("Unexpected Gemini embedding dimension.")
-        logfire.info("Gemini embeddings ready (gemini-embedding-2-preview, 3072-dim).")
-        return model
-    except Exception as e:
-        logfire.exception("Gemini embedding initialization failed")
-        raise RuntimeError("The indexed Gemini embedding model is unavailable.") from e
-
-
-
-def _init():
-    """Initialise embedding model once per process. Called lazily on first use."""
-    global _active_model, _model_type
-    if _active_model is not None:
-        return
-
-    _active_model = _probe_gemini()
-    _model_type = "gemini"
-
+        if response.status_code != 429 or attempt == 3:
+            break
+        time.sleep(2 ** attempt)
+    response.raise_for_status()
+    data = response.json()
+    embeddings = data["embeddings"] if batch else [data["embedding"]]
+    vectors = [item["values"] for item in embeddings]
+    if len(vectors) != len(texts) or any(len(v) != _GEMINI_DIM for v in vectors):
+        raise ValueError("Unexpected Gemini embedding count or dimension")
+    return vectors
 
 
 def get_embedding_dim() -> int:
-    """Return the vector dimension for the active model. Call after _init()."""
-    _init()
-    return _GEMINI_DIM
+    return len(embed_query("probe"))
 
-
-# ── Batch embedding with retry ─────────────────────────────────────────────────
-
-def _embed_batch(batch: list[str]) -> list[list[float]]:
-    if _model_type == "gemini":
-        # Exponential backoff: 1 s → 2 s → 4 s → 8 s (4 attempts total)
-        for attempt in range(4):
-            try:
-                return _active_model.embed_documents(batch)
-            except Exception as e:
-                err = str(e).lower()
-                is_rate_limit = any(x in err for x in ("429", "rate", "quota", "resource_exhausted"))
-                if is_rate_limit and attempt < 3:
-                    wait = 2 ** attempt
-                    logfire.warning(
-                        f"Gemini rate limit hit — retrying in {wait}s "
-                        f"(attempt {attempt + 1}/4)."
-                    )
-                    time.sleep(wait)
-                else:
-                    logfire.error(f"Gemini embedding failed: {e}")
-                    raise
-        raise RuntimeError("Gemini rate limit persisted after 4 attempts.")
-
-
-
-# ── Public API (same signatures as before) ─────────────────────────────────────
 
 def embed_query(query: str) -> list[float]:
-    _init()
-    return _active_model.embed_query(query)
+    return _request([query], batch=False)[0]
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
-    _init()
-    all_embeddings: list[list[float]] = []
+    vectors = []
     for i in range(0, len(texts), BATCH_SIZE):
-        batch = texts[i : i + BATCH_SIZE]
-        with logfire.span("Embed batch", model=_model_type, start=i, size=len(batch)):
-            all_embeddings.extend(_embed_batch(batch))
-    return all_embeddings
+        vectors.extend(_request(texts[i:i + BATCH_SIZE], batch=True))
+    return vectors

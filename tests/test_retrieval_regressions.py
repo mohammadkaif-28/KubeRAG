@@ -63,12 +63,32 @@ class RetrievalTests(unittest.TestCase):
                 qdrant_service.search_enterprise_knowledge("pods")
             client.assert_not_called()
 
+    @patch.object(settings, "GEMINI_API_KEY", "dummy")
     def test_embedding_failure_does_not_switch_models(self):
-        with patch.object(embedding, "_active_model", None), \
-             patch.object(embedding, "GoogleGenerativeAIEmbeddings", side_effect=RuntimeError("offline")):
+        with patch.object(embedding.requests, "post", side_effect=RuntimeError("offline")) as post:
             with self.assertRaises(RuntimeError):
                 embedding.embed_query("pods")
-            self.assertIsNone(embedding._active_model)
+            post.assert_called_once()
+
+    @patch.object(settings, "GEMINI_API_KEY", "dummy")
+    def test_embedding_endpoint_and_shape(self):
+        with patch.object(embedding.requests, "post") as post:
+            post.return_value.json.return_value = {"embedding": {"values": [0.1] * 3072}}
+            self.assertEqual(len(embedding.embed_query("pods")), 3072)
+            self.assertTrue(post.call_args.args[0].endswith("/v1beta/models/gemini-embedding-2:embedContent"))
+            self.assertNotIn("taskType", post.call_args.kwargs["json"])
+            self.assertEqual(post.call_count, 1)
+            post.return_value.json.return_value = {"embedding": {"values": [0.1]}}
+            with self.assertRaises(ValueError):
+                embedding.embed_query("pods")
+
+    @patch.object(settings, "GEMINI_API_KEY", "dummy")
+    def test_document_vectors_are_separate(self):
+        with patch.object(embedding.requests, "post") as post:
+            post.return_value.json.return_value = {"embeddings": [{"values": [x] * 3072} for x in (1, 2)]}
+            self.assertEqual([v[0] for v in embedding.embed_texts(["a", "b"])], [1, 2])
+            self.assertTrue(post.call_args.args[0].endswith(":batchEmbedContents"))
+            self.assertEqual(len(post.call_args.kwargs["json"]["requests"]), 2)
 
 
 class GroundingTests(unittest.TestCase):
